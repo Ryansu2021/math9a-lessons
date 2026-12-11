@@ -1,0 +1,797 @@
+<!doctype html>
+<html lang="zh-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>2-1 點、直線與圓之間的位置關係 — 國中數學九上</title>
+<link rel="stylesheet" href="../lib/engine.css">
+<link rel="expect" href="#bar" blocking="render"><!-- hold the first frame until the player exists, so the page transition can run -->
+<style>
+/* figures inside quiz cards */
+.card .prompt figure { margin: 6px 0 0; }
+.card .prompt figure svg { display: block; }
+/* practice cards: the figure sits in the empty top right, so the rows and the worked solution keep their room */
+.card.quiz.screen .prompt figure { position: absolute; right: 4%; top: 19%; margin: 0; }
+</style>
+</head>
+<body>
+<script src="../lib/engine.js"></script>
+<script src="../solve.js?v=20261211c"></script>
+<script src="../meis.js?v=20261211a"></script>
+<link rel="stylesheet" href="../practice.css?v=20261211a">
+<script src="audio/zh-TW/timings.js"></script>
+<script>
+'use strict';
+// 2-1 點、直線與圓之間的位置關係. Beat table and decisions: books/math9a/chapters/ch05.md.
+window.MEIS_BEATS = {};
+const CHAPTER = { number: 5, title: '2-1 點、直線與圓之間的位置關係', minutes: 10, language: 'zh-TW', next: '../ch06/' };
+Object.assign(TRANSLATIONS.zh, { chapterNumber: '九年級上學期 · 第 2 章', chapterComplete: '2-1 完成' });
+
+const VX = '#6b46c1';    // the circle, the main figure
+const BL = '#1f6fc5';    // radii, equal lengths
+const CT = '#137a73';    // chords, distances from the centre
+const AG = '#c0397a';    // angles
+const SG = COL.task;     // questions, things to notice
+const OK = '#2f8a4a';    // results, right-angle marks
+const NO = '#d14b2b';
+const FILL = '#e6dff8', FILL2 = '#d6eeea', FILL3 = '#fde3cf';
+
+/* ---------- vectors ---------- */
+const D2R = Math.PI / 180;
+const vadd = (a, b) => [a[0] + b[0], a[1] + b[1]], vsub = (a, b) => [a[0] - b[0], a[1] - b[1]], vmul = (a, k) => [a[0] * k, a[1] * k];
+const vlen = a => Math.hypot(a[0], a[1]), unit = a => vmul(a, 1 / vlen(a));
+const polar = (o, deg, r) => [o[0] + r * Math.cos(deg * D2R), o[1] + r * Math.sin(deg * D2R)];   // screen angles: + is clockwise
+
+/* ---------- drawing helpers (t0 = null: drawn at once, for question pictures) ---------- */
+const vis = (e, t0, d = .4) => { if (t0 == null) put(e, { o: 1 }); else show(e, t0, d); return e; };
+const word = (p, str, x, y, { size = 34, fill = COL.chalk, anchor = 'middle', weight = 500, o = 0 } = {}) =>
+  T(p, str, { x, y, size, fill, anchor, weight, o });
+const lab = (p, s, x, y, { size = 36, fill = COL.chalk, anchor = 'middle', o = 0 } = {}) => M(p, [].concat(s), { x, y, size, fill, anchor, o });
+const pill = (p, str, x, y, color, { size = 32, w } = {}) => {
+  const g = G(p, { o: 0 }), ww = w || str.length * size * .62 + 70;
+  mk('rect', { x: x - ww / 2, y: y - size * .95, width: ww, height: size * 1.6, rx: size * .8, fill: color }, g);
+  T(g, str, { x, y: y + size * .05, size, weight: 700, fill: '#fff', anchor: 'middle' });
+  return g;
+};
+const seg = (p, a, b, attrs = {}, o = {}) => path(p, `M${a[0]} ${a[1]}L${b[0]} ${b[1]}`, { stroke: VX, 'stroke-width': 4, ...attrs }, o);
+const dotAt = (p, q, t0, col = VX, r = 8) => { const g = G(p, { x: q[0], y: q[1], o: 0, s: t0 == null ? 1 : .4 }); mk('circle', { cx: 0, cy: 0, r, fill: col }, g); if (t0 == null) put(g, { o: 1 }); else pop(g, t0); return g; };
+// a whole circle as a path that starts at angle a0 (drawable with draw())
+const circD = (c, r, a0 = 0) => { const A = polar(c, a0, r), B = polar(c, a0 + 180, r); return `M${A[0]} ${A[1]}A${r} ${r} 0 1 1 ${B[0]} ${B[1]}A${r} ${r} 0 1 1 ${A[0]} ${A[1]}`; };
+const disc = (p, c, r, attrs = {}, o = {}) => path(p, circD(c, r), { stroke: VX, 'stroke-width': 4, ...attrs }, o);
+// text with a/b written as stacked fractions (prompts, feedback)
+const rt = str => str.split(/(−?[\dx]+\/\d+)/).filter(Boolean).map(t => {
+  const f = t.match(/^(−?)([\dx]+)\/(\d+)$/);
+  return f ? $m(...(f[1] ? ['−'] : []), F(f[2], +f[3])) : t;
+});
+// the arc from angle a0 to a1 (a1 > a0: clockwise on the screen)
+const arcD = (c, r, a0, a1) => { const A = polar(c, a0, r), B = polar(c, a1, r); return `M${A[0]} ${A[1]}A${r} ${r} 0 ${Math.abs(a1 - a0) > 180 ? 1 : 0} ${a1 > a0 ? 1 : 0} ${B[0]} ${B[1]}`; };
+const sectorD = (c, r, a0, a1) => `M${c[0]} ${c[1]}L${arcD(c, r, a0, a1).slice(1)}Z`;
+const segD = (c, r, a0, a1) => `${arcD(c, r, a0, a1)}Z`;
+// right-angle mark at c, along the unit directions u and v
+function rmark(p, c, u, v, t0, k = 24, col = OK) {
+  const a = vadd(c, vmul(u, k)), b = vadd(a, vmul(v, k)), d = vadd(c, vmul(v, k));
+  return vis(path(p, `M${a[0]} ${a[1]}L${b[0]} ${b[1]}L${d[0]} ${d[1]}`, { stroke: col, 'stroke-width': 3.5 }, { o: 0 }), t0);
+}
+const rmarkAt = (p, c, a, b, t0, k = 24, col = OK) => rmark(p, c, unit(vsub(a, c)), unit(vsub(b, c)), t0, k, col);
+// n small ticks across the middle of segment ab (equal lengths)
+function ticks(p, a, b, n, t0, col = BL) {
+  const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2, L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  const ux = (b[0] - a[0]) / L, uy = (b[1] - a[1]) / L, g = G(p, { o: 0 });
+  for (let i = 0; i < n; i++) {
+    const o = (i - (n - 1) / 2) * 10, cx = mx + ux * o, cy = my + uy * o;
+    seg(g, [cx - uy * 13, cy + ux * 13], [cx + uy * 13, cy - ux * 13], { stroke: col, 'stroke-width': 3.5 });
+  }
+  return vis(g, t0);
+}
+// n concentric angle arcs at vertex v between the rays to a and b
+function angMark(p, v, a, b, n, t0, r = 34, col = AG) {
+  const ang = q => Math.atan2(q[1] - v[1], q[0] - v[0]);
+  let s = ang(a), d = ang(b) - s;
+  while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI;
+  const g = G(p, { o: 0 });
+  for (let i = 0; i < n; i++) {
+    const rr = r + i * 8, at = t => [v[0] + rr * Math.cos(t), v[1] + rr * Math.sin(t)], A = at(s), B = at(s + d);
+    path(g, `M${A[0]} ${A[1]}A${rr} ${rr} 0 0 ${d > 0 ? 1 : 0} ${B[0]} ${B[1]}`, { stroke: col, 'stroke-width': 3.5 });
+  }
+  return vis(g, t0);
+}
+// a label inside the angle at v (between the rays to a and b)
+function alab(p, v, a, b, str, t0, { d = 70, size = 28, fill = AG } = {}) {
+  const u = unit(vadd(unit(vsub(a, v)), unit(vsub(b, v))));
+  return vis(lab(p, str, v[0] + u[0] * d, v[1] + u[1] * d + size * .33, { size, fill }), t0);
+}
+// a label beside segment ab, pushed off on the side away from c
+function slab(p, a, b, c, str, t0, { off = 30, size = 32, fill = COL.chalk } = {}) {
+  const m = vmul(vadd(a, b), .5), u = unit(vsub(b, a));
+  let nrm = [-u[1], u[0]];
+  if ((m[0] - c[0]) * nrm[0] + (m[1] - c[1]) * nrm[1] < 0) nrm = vmul(nrm, -1);
+  return vis(lab(p, str, m[0] + nrm[0] * off, m[1] + nrm[1] * off + size * .33, { size, fill }), t0);
+}
+// a point label pushed out from c
+const plab = (p, q, c, s, t0, { off = 32, size = 34, fill = COL.chalk } = {}) => {
+  const d = vlen(vsub(q, c)) < 1 ? [0, -1] : unit(vsub(q, c));
+  return vis(lab(p, s, q[0] + d[0] * off, q[1] + d[1] * off + size * .33, { size, fill }), t0);
+};
+// a Chinese label followed by math: word, then M after it
+function rowEq(p, label, parts, x, y, { size = 38, fill = COL.chalk, lfill } = {}) {
+  const g = G(p, { o: 0 });
+  T(g, label, { x, y, size: size * .9, fill: lfill || fill, weight: 700 });
+  M(g, parts, { x: x + uiW(label, size * .9) * 1.03 + 12, y, size, fill, anchor: 'start' });
+  return g;
+}
+// a small picture for a quiz prompt
+function fig(w, hgt, drawIt) {
+  const svg = mk('svg', { width: w, height: hgt, viewBox: `0 0 ${w} ${hgt}`, 'aria-hidden': 'true' });
+  drawIt(svg);
+  const f = document.createElement('figure'); f.append(svg); return f;
+}
+// the two tangents from P to the circle (c, r): [A, B], A above
+function tanPts(c, r, P) {
+  const d = vlen(vsub(P, c)), th = Math.acos(r / d) / D2R, base = Math.atan2(P[1] - c[1], P[0] - c[0]) / D2R;
+  return [polar(c, base - th, r), polar(c, base + th, r)];
+}
+// circle O with tangents PA, PB (for pictures)
+function tanFig(p, O, r, P, { sw = 4, size = 34, fill = FILL } = {}) {
+  const [A, B] = tanPts(O, r, P);
+  disc(p, O, r, { fill, 'stroke-width': sw });
+  seg(p, P, vadd(A, vmul(unit(vsub(A, P)), 40)), { stroke: COL.chalk, 'stroke-width': sw });
+  seg(p, P, vadd(B, vmul(unit(vsub(B, P)), 40)), { stroke: COL.chalk, 'stroke-width': sw });
+  return [A, B];
+}
+
+/* ---------- beats: [id, title, run(m, D), { ask }?] ---------- */
+const BEATS = [
+  ['intro', '2-1 點、直線與圓之間的位置關係', (m, D) => {
+    const g = G(scene, { o: 0, y: 24 });
+    word(g, '九年級上學期 · 第 2 章', 800, 120, { size: 30, fill: COL.dim, o: 1 });
+    word(g, '2-1 點、直線與圓之間的位置關係', 800, 210, { size: 66, weight: 600, o: 1 });
+    tw(g, { o: 1, y: 0 }, .2, 1.1, out);
+    const C = [470, 580], r = 190;
+    const wheel = G(scene, { o: 0 });
+    disc(wheel, C, r, { fill: '#f1edfc', 'stroke-width': 6 });
+    const spokes = G(wheel, { x: C[0], y: C[1] });
+    for (let i = 0; i < 6; i++) seg(spokes, [0, 0], polar([0, 0], i * 60, r), { stroke: BL, 'stroke-width': 4 });
+    dotAt(wheel, C, null, COL.chalk, 9);
+    show(wheel, m('circ', 0), .6);
+    tw(spokes, { r: 120 }, m('circ', .3), 4);
+    const line = seg(scene, [C[0] + r, C[1] - 250], [C[0] + r, C[1] + 250], { stroke: CT, 'stroke-width': 4 }, { o: 0 });
+    show(line, m('circ', 3), .5);
+    const pt = dotAt(scene, [C[0] - 260, C[1] - 210], m('circ', 3.4), SG, 10);
+    const els = [g, wheel, line, pt];
+    [['圓的名詞與扇形', 0, VX], ['點、直線與圓', 3.2, CT], ['切線與弦的性質', 7, OK]].forEach(([s, d, c], i) => {
+      const e = pill(scene, s, 1150, 430 + i * 115, c, { w: 360 }); show(e, m('topic', d), .5); els.push(e); });
+    els.forEach(x => hide(x, D - .7, .6));
+  }],
+
+  ['terms', '圓、圓心、半徑、弦、直徑', (m, D) => {
+    const p = panel(0);
+    const C = [470, 480], r = 270;
+    const ring = disc(p, C, r, { 'stroke-width': 5 }, { d: 0 });
+    const arm = G(p, { x: C[0], y: C[1], o: 0 });
+    seg(arm, [0, 0], [r, 0], { stroke: BL, 'stroke-width': 4, 'stroke-dasharray': '10 8' });
+    dotAt(arm, [r, 0], null, VX, 8);
+    show(arm, .4, .3);
+    tw(arm, { r: 360 }, .8, 3.4, lin);
+    draw(ring, .8, 3.4, lin);
+    hide(arm, 4.4, .4);
+    const O = dotAt(p, C, .3, COL.chalk, 9);
+    show(word(p, '和固定點距離相等', 1060, 150, { size: 30, fill: SG, weight: 700 }), 1.2, .4);
+    // centre
+    plab(p, C, [C[0] + 1, C[1] + 1], 'O', m('center', .2), { off: 34 });
+    pulse(O, m('center', .3));
+    const x0 = 880;
+    show(rowEq(p, '圓心：', ['O'], x0, 250, { lfill: COL.chalk }), m('center', .5), .4);
+    show(word(p, '圓 O', x0 + 300, 250, { size: 34, fill: VX, weight: 700, anchor: 'start' }), m('center', 3.4), .4);
+    // radius
+    const A = polar(C, -50, r);
+    draw(seg(p, C, A, { stroke: BL, 'stroke-width': 6 }, { d: 0 }), m('radius', .2), .6);
+    plab(p, A, C, 'A', m('radius', .5));
+    slab(p, C, A, polar(C, 40, 50), 'r', m('radius', .7), { fill: BL, size: 38 });
+    for (const a of [175, 115]) {
+      const R2 = polar(C, a, r);
+      draw(seg(p, C, R2, { stroke: BL, 'stroke-width': 3, 'stroke-dasharray': '9 8' }, { d: 0 }), m('radius', 2.4), .5);
+      ticks(p, C, R2, 1, m('radius', 3));
+    }
+    ticks(p, C, A, 1, m('radius', 3));
+    show(rowEq(p, '半徑：', ['OA = r'], x0, 340, { fill: BL, lfill: COL.chalk }), m('radius', .6), .4);
+    // chord
+    const Cc = polar(C, 140, r), Dc = polar(C, 60, r);
+    draw(seg(p, Cc, Dc, { stroke: CT, 'stroke-width': 6 }, { d: 0 }), m('chord', .2), .6);
+    plab(p, Cc, C, 'C', m('chord', .4)); plab(p, Dc, C, 'D', m('chord', .4));
+    dotAt(p, Cc, m('chord', .2), CT); dotAt(p, Dc, m('chord', .2), CT);
+    show(rowEq(p, '弦：', ['CD'], x0, 430, { fill: CT, lfill: COL.chalk }), m('chord', .5), .4);
+    // diameter
+    const E = polar(C, 195, r), F = polar(C, 15, r);
+    draw(seg(p, E, F, { stroke: SG, 'stroke-width': 6 }, { d: 0 }), m('diam', .2), .7);
+    plab(p, E, C, 'E', m('diam', .5)); plab(p, F, C, 'F', m('diam', .5));
+    show(rowEq(p, '直徑：', ['EF = 2r'], x0, 520, { fill: SG, lfill: COL.chalk }), m('diam', .5), .4);
+    show(word(p, '直徑是最長的弦', x0, 610, { size: 32, fill: SG, weight: 700, anchor: 'start' }), m('diam', 3.5), .4);
+  }],
+
+  ['arcs', '弧、圓心角、扇形、弓形', (m, D) => {
+    const p = panel(0);
+    const C = [450, 470], r = 250, a0 = 210, a1 = 330;
+    disc(p, C, r, { 'stroke-width': 5 });
+    const A = polar(C, a0, r), B = polar(C, a1, r), Cp = polar(C, 90, r);
+    seg(p, A, B, { stroke: COL.chalk, 'stroke-width': 4 });
+    plab(p, A, C, 'A', null); plab(p, B, C, 'B', null);
+    dotAt(p, A, null, COL.chalk); dotAt(p, B, null, COL.chalk); dotAt(p, C, null, COL.chalk);
+    plab(p, C, [C[0], C[1] - 1], 'O', null, { off: 30 });
+    const minor = path(p, arcD(C, r, a0, a1), { stroke: BL, 'stroke-width': 11, 'stroke-opacity': .8 }, { d: 0 });
+    draw(minor, m('minor', .2), .8);
+    show(word(p, '劣弧：弧 AB', C[0], C[1] - r - 26, { size: 32, fill: BL, weight: 700 }), m('minor', .6), .4);
+    const major = path(p, arcD(C, r, a1, a0 + 360), { stroke: CT, 'stroke-width': 11, 'stroke-opacity': .7 }, { d: 0 });
+    draw(major, m('major', .2), 1.2);
+    dotAt(p, Cp, m('major', 2.3), CT, 9);
+    plab(p, Cp, C, 'C', m('major', 2.3));
+    show(word(p, '優弧：弧 ACB', C[0] + 330, C[1] + 250, { size: 32, fill: CT, weight: 700 }), m('major', 2.6), .4);
+    // central angle
+    tw(minor, { o: .25 }, m('angle', 0), .4); tw(major, { o: .25 }, m('angle', 0), .4);
+    draw(seg(p, C, A, { stroke: VX, 'stroke-width': 5 }, { d: 0 }), m('angle', .2), .5);
+    draw(seg(p, C, B, { stroke: VX, 'stroke-width': 5 }, { d: 0 }), m('angle', .2), .5);
+    angMark(p, C, A, B, 1, m('angle', .8), 44);
+    show(word(p, '圓心角 ∠AOB', C[0], C[1] + 100, { size: 30, fill: AG, weight: 700 }), m('angle', 1), .4);
+    // sector and segment, on two small circles
+    const s1 = [1020, 520], s2 = [1320, 520], rr = 125;
+    const g1 = G(p, { o: 0 });
+    path(g1, sectorD(s1, rr, a0, a1), { fill: FILL, stroke: VX, 'stroke-width': 4 });
+    disc(g1, s1, rr, { 'stroke-width': 3, stroke: COL.dim });
+    path(g1, sectorD(s1, rr, a0, a1), { stroke: VX, 'stroke-width': 5 });
+    dotAt(g1, s1, null, COL.chalk, 6);
+    word(g1, '扇形', s1[0], s1[1] + rr + 60, { size: 34, fill: VX, weight: 700, o: 1 });
+    word(g1, '兩半徑＋弧', s1[0], s1[1] + rr + 105, { size: 26, fill: COL.dim, o: 1 });
+    show(g1, m('sector', .2), .5);
+    const g2 = G(p, { o: 0 });
+    path(g2, segD(s2, rr, a0, a1), { fill: FILL3, stroke: SG, 'stroke-width': 5 });
+    disc(g2, s2, rr, { 'stroke-width': 3, stroke: COL.dim });
+    path(g2, segD(s2, rr, a0, a1), { stroke: SG, 'stroke-width': 5 });
+    word(g2, '弓形', s2[0], s2[1] + rr + 60, { size: 34, fill: SG, weight: 700, o: 1 });
+    word(g2, '弦＋弧', s2[0], s2[1] + rr + 105, { size: 26, fill: COL.dim, o: 1 });
+    show(g2, m('seg', .2), .5);
+    const f1 = path(p, sectorD(C, r, a0, a1), { fill: FILL, stroke: 'none' }, { o: 0 });
+    p.insertBefore(f1, p.firstChild);
+    show(f1, m('sector', .2), .5); hide(f1, m('seg', 0), .4);
+    const f2 = path(p, segD(C, r, a0, a1), { fill: FILL3, stroke: 'none' }, { o: 0 });
+    p.insertBefore(f2, p.firstChild);
+    show(f2, m('seg', .2), .5);
+  }],
+
+  ['q1', '隨堂練習', () => {
+    const p = panel(0);
+    const C = [800, 340], r = 230, a0 = 205, a1 = 300;
+    path(p, sectorD(C, r, a0, a1), { fill: FILL, stroke: VX, 'stroke-width': 4 });
+    disc(p, C, r, { 'stroke-width': 4 });
+    path(p, segD(C, r, 330, 400), { fill: FILL3, stroke: SG, 'stroke-width': 4 });
+    dotAt(p, C, null, COL.chalk);
+    plab(p, C, [C[0], C[1] - 1], 'O', null, { off: 30 });
+    const A = polar(C, a0, r), B = polar(C, a1, r);
+    plab(p, A, C, 'A', null); plab(p, B, C, 'B', null);
+    word(p, '紫色', C[0] - 45, C[1] - 95, { size: 28, fill: VX, weight: 700, o: 1 });
+    word(p, '橘色', C[0] + r + 70, C[1] + 10, { size: 28, fill: SG, weight: 700, o: 1 });
+  }, { ask: done => quiz(BAND, [{
+    id: 'c-name', prompt: ['紫色部分由兩條半徑 OA、OB 和一段弧圍成，它叫做什麼？'],
+    build: choice([['扇形'], ['弓形'], ['半圓']], 0, '兩條半徑和一段弧圍成的圖形是扇形。', [
+      null, '弓形是一條弦和一段弧圍成的，像圖中的橘色部分。', '半圓是直徑把圓分成的一半，這裡的圓心角不是 180°。']),
+  }, {
+    id: 'c-diam', prompt: ['圓 O 的半徑是 7，圓 O 最長的弦長是多少？'],
+    build: blanks([
+      { parts: ['最長的弦 = ', { box: '14' }], why: '最長的弦是直徑：2 × 7 = 14。', hint: '最長的弦通過圓心，它叫做什麼？',
+        fx: solWork([
+          { note: '最長的弦是直徑，直徑 = 2 × 半徑', m: ['2 × 7 = 14'], ok: true },
+        ]) },
+    ]),
+  }], done) }],
+
+  ['sector', '弧長與扇形面積', (m, D) => {
+    const p = panel(0);
+    const C = [360, 520], r = 230, a0 = -150, a1 = -30;
+    const whole = disc(p, C, r, { fill: '#f6f3fd', 'stroke-width': 5 }, { o: 0 });
+    show(whole, .3, .5);
+    dotAt(p, C, .3, COL.chalk);
+    const rad = seg(p, C, polar(C, 30, r), { stroke: BL, 'stroke-width': 5 }, { o: 0 });
+    show(rad, .5, .4);
+    const rl = slab(p, C, polar(C, 30, r), polar(C, -60, 60), 'r', .7, { fill: BL, size: 38 });
+    const x0 = 820;
+    show(rowEq(p, '圓周長', ['= 2πr'], x0, 190), m('whole', .2), .4);
+    show(rowEq(p, '圓面積', ['= πr²'], x0, 260), m('whole', 2.2), .4);
+    // the sector
+    const sec = path(p, sectorD(C, r, a0, a1), { fill: FILL, stroke: VX, 'stroke-width': 6 }, { o: 0 });
+    show(sec, m('part', .2), .5);
+    tw(whole, { o: .45 }, m('part', .2), .5);
+    const A = polar(C, a0, r), B = polar(C, a1, r);
+    angMark(p, C, A, B, 1, m('part', .6), 46);
+    const xl = lab(p, 'x°', C[0], C[1] - 70, { size: 34, fill: AG });
+    show(xl, m('part', .8), .4);
+    show(M(p, ['x° ÷ 360° = ', F('x', 360)], { x: x0, y: 370, size: 38, anchor: 'start', fill: AG, o: 0 }), m('part', 1.4), .4);
+    show(word(p, '佔一整圈的比例', x0 + 360, 370, { size: 28, fill: COL.dim, anchor: 'start' }), m('part', 2.4), .4);
+    show(rowEq(p, '弧長', ['= 2πr × ', F('x', 360)], x0, 480, { fill: VX }), m('formula', .3), .5);
+    show(rowEq(p, '扇形面積', ['= πr² × ', F('x', 360)], x0, 580, { fill: VX }), m('formula', 4), .5);
+    // example: r = 6, x = 120
+    hide(rl, m('ex', 0), .3); hide(xl, m('ex', 0), .3);
+    slab(p, C, polar(C, 30, r), polar(C, -60, 60), '6', m('ex', .3), { fill: BL, size: 38 });
+    show(lab(p, '120°', C[0], C[1] - 70, { size: 34, fill: AG }), m('ex', .3), .4);
+    show(rowEq(p, '例：', ['r = 6，x = 120，', F(120, 360), ' = ', F(1, 3)], x0, 690, { size: 36, fill: SG }), m('ex', .6), .4);
+    show(rowEq(p, '弧長', ['= 12π × ', F(1, 3), ' = 4π'], x0, 780, { size: 36, fill: OK }), m('len', .2), .4);
+    show(rowEq(p, '面積', ['= 36π × ', F(1, 3), ' = 12π'], x0, 860, { size: 36, fill: OK }), m('area', .2), .4);
+  }],
+
+  ['q2', '隨堂練習', () => {
+    const p = panel(0);
+    const C = [800, 520], r = 380, a0 = -130, a1 = -50;
+    path(p, sectorD(C, r, a0, a1), { fill: FILL, stroke: VX, 'stroke-width': 5 });
+    const A = polar(C, a0, r), B = polar(C, a1, r);
+    dotAt(p, C, null, COL.chalk);
+    plab(p, C, [C[0], C[1] - 1], 'O', null, { off: 30 });
+    plab(p, A, C, 'A', null); plab(p, B, C, 'B', null);
+    slab(p, C, A, B, '9', null, { fill: BL, size: 36 });
+    angMark(p, C, A, B, 1, null, 60);
+    alab(p, C, A, B, '80°', null, { d: 100, size: 32 });
+  }, { ask: done => quiz(BAND, [{
+    id: 'c-sector', prompt: ['扇形 AOB 的半徑是 9，圓心角 ∠AOB = 80°。求弧 AB 的長和扇形 AOB 的面積（答案用 ', $m('π'), ' 表示）。'],
+    build: blanks([
+      { parts: ['弧長 = ', { box: '4' }, 'π'], why: rt('2π × 9 × 80/360 = 18π × 2/9 = 4π。'), hint: '弧長 = 2πr × (圓心角 ÷ 360)。',
+        fx: solWork([
+          { note: '弧長 = 圓周長 × 圓心角所佔的比例', m: ['2π × 9 × ', F(80, 360)] },
+          { m: ['= 18π × ', F(2, 9)] },
+          { m: ['= 4π'], ok: true },
+        ], { col: 0, of: 2 }) },
+      { parts: ['面積 = ', { box: '18' }, 'π'], why: rt('π × 9² × 80/360 = 81π × 2/9 = 18π。'), hint: '扇形面積 = πr² × (圓心角 ÷ 360)。',
+        fx: solWork([
+          { note: '扇形面積 = 圓面積 × 圓心角所佔的比例', m: ['π × 9² × ', F(80, 360)] },
+          { m: ['= 81π × ', F(2, 9)] },
+          { m: ['= 18π'], ok: true },
+        ], { col: 1, of: 2 }) },
+    ]),
+  }], done) }],
+
+  ['point', '點與圓的位置關係', (m, D) => {
+    const p = panel(0);
+    const C = [500, 480], r = 240, ang = -32;
+    const inside = disc(p, C, r, { fill: '#efeafb', stroke: 'none' }, { o: 0 });
+    disc(p, C, r, { 'stroke-width': 5 });
+    seg(p, C, polar(C, 150, r), { stroke: BL, 'stroke-width': 4, 'stroke-dasharray': '10 8' });
+    slab(p, C, polar(C, 150, r), polar(C, 60, 50), 'r', null, { fill: BL, size: 38 });
+    dotAt(p, C, null, COL.chalk);
+    plab(p, C, [C[0] - 1, C[1] - 1], 'O', null, { off: 30 });
+    // the moving point P
+    const op = path(p, '', { stroke: SG, 'stroke-width': 5 });
+    const P = G(p, { o: 0 });
+    mk('circle', { r: 11, fill: SG }, P);
+    T(P, 'P', { x: 14, y: -16, size: 36, weight: 600, fill: SG, font: MATH });
+    const setP = d => { const q = polar(C, ang, d); put(P, { x: q[0], y: q[1] }); op.setAttribute('d', `M${C[0]} ${C[1]}L${q[0]} ${q[1]}`); };
+    setP(130);
+    show(P, .4, .4);
+    const go = (from, to, t0, dur) => prog(q => setP(from + (to - from) * q), t0, dur);
+    show(inside, m('in', .2), .4);
+    const x0 = 900;
+    show(word(p, 'OP < r → P 在圓內', x0, 300, { size: 36, fill: VX, weight: 700, anchor: 'start' }), m('in', .4), .4);
+    hide(inside, m('on', 0), .3);
+    go(130, r, m('on', 0), .9);
+    const ring2 = disc(p, C, r, { stroke: SG, 'stroke-width': 8, fill: 'none' }, { o: 0 });
+    show(ring2, m('on', .9), .3); hide(ring2, m('out', 0), .3);
+    show(word(p, 'OP = r → P 在圓上', x0, 400, { size: 36, fill: BL, weight: 700, anchor: 'start' }), m('on', .6), .4);
+    go(r, 360, m('out', 0), .9);
+    show(word(p, 'OP > r → P 在圓外', x0, 500, { size: 36, fill: CT, weight: 700, anchor: 'start' }), m('out', .6), .4);
+    show(pill(p, '比較 OP 和半徑 r', 1110, 640, SG, { w: 380 }), m('sum', .3), .5);
+  }],
+
+  ['line', '直線與圓的位置關係', (m, D) => {
+    const p = panel(0);
+    const C = [430, 470], r = 200;
+    disc(p, C, r, { fill: '#f6f3fd', 'stroke-width': 5 });
+    dotAt(p, C, null, COL.chalk);
+    plab(p, C, [C[0] + 1, C[1] + 1], 'O', null, { off: 32 });
+    seg(p, C, polar(C, -120, r), { stroke: BL, 'stroke-width': 4, 'stroke-dasharray': '10 8' });
+    slab(p, C, polar(C, -120, r), polar(C, -30, 50), 'r', null, { fill: BL, size: 36 });
+    // the line L at x = C + d, and the distance segment
+    const L = G(p, { o: 0 });
+    seg(L, [0, -310], [0, 310], { stroke: COL.chalk, 'stroke-width': 5 });
+    T(L, 'L', { x: 14, y: -270, size: 36, weight: 600, font: MATH });
+    const dseg = path(p, '', { stroke: SG, 'stroke-width': 5 });
+    const dl = T(p, 'd', { size: 36, weight: 600, fill: SG, font: MATH, anchor: 'middle', o: 0 });
+    const rm = path(p, '', { stroke: OK, 'stroke-width': 3.5 });
+    const setD = v => {
+      const x = C[0] + v;
+      put(L, { x, y: C[1] });
+      dseg.setAttribute('d', `M${C[0]} ${C[1]}L${x} ${C[1]}`);
+      put(dl, { x: C[0] + v / 2, y: C[1] - 16 });
+      rm.setAttribute('d', `M${x - 22} ${C[1]}V${C[1] - 22}H${x}`);
+    };
+    setD(330);
+    show(L, .3, .4);
+    put(dseg, { o: 0 }); put(rm, { o: 0 });
+    show(dseg, m('d', .2), .4); show(dl, m('d', .4), .4); show(rm, m('d', .4), .4);
+    const go = (from, to, t0, dur) => prog(q => setD(from + (to - from) * q), t0, dur);
+    const x0 = 860;
+    show(word(p, 'd > r：不相交', x0, 230, { size: 36, fill: COL.chalk, weight: 700, anchor: 'start' }), m('far', .3), .4);
+    show(word(p, '0 個交點', x0 + 330, 230, { size: 30, fill: COL.dim, anchor: 'start' }), m('far', 1.4), .4);
+    go(330, r, m('tan', .8), 1.4);
+    const P = [C[0] + r, C[1]];
+    const pd = dotAt(p, P, m('tan', 2.4), AG, 10);
+    const pw = word(p, '切點 P', P[0] + 20, P[1] + 50, { size: 30, fill: AG, weight: 700, anchor: 'start' });
+    show(pw, m('tan', 6.6), .4);
+    hide(pd, m('sec', .2), .3); hide(pw, m('sec', .2), .3);
+    show(word(p, 'd = r：相切', x0, 360, { size: 36, fill: AG, weight: 700, anchor: 'start' }), m('tan', 2.6), .4);
+    show(word(p, '1 個交點，L 是切線', x0 + 290, 360, { size: 30, fill: COL.dim, anchor: 'start' }), m('tan', 5), .4);
+    go(r, 110, m('sec', .3), 1.2);
+    const yy = Math.sqrt(r * r - 110 * 110);
+    dotAt(p, [C[0] + 110, C[1] - yy], m('sec', 1.6), CT, 10);
+    dotAt(p, [C[0] + 110, C[1] + yy], m('sec', 1.6), CT, 10);
+    show(word(p, 'd < r：交於兩點', x0, 490, { size: 36, fill: CT, weight: 700, anchor: 'start' }), m('sec', 1.6), .4);
+    show(word(p, '2 個交點，L 是割線', x0 + 340, 490, { size: 30, fill: COL.dim, anchor: 'start' }), m('sec', 4), .4);
+    show(pill(p, '比較 d 和半徑 r', 1110, 640, SG, { w: 380 }), m('sec', 5.5), .5);
+  }],
+
+  ['q3', '隨堂練習', () => {
+    const p = panel(0);
+    const C = [700, 330], u = 25, r = 6 * u;
+    disc(p, C, r, { fill: '#f6f3fd', 'stroke-width': 4 });
+    dotAt(p, C, null, COL.chalk);
+    plab(p, C, [C[0], C[1] - 1], 'O', null, { off: 30 });
+    [[-4, 'L₁'], [6, 'L₂'], [9, 'L₃']].forEach(([k, s]) => {
+      const x = C[0] + k * u;
+      seg(p, [x, 90], [x, 580], { stroke: COL.chalk, 'stroke-width': 4 });
+      lab(p, s, x + (k < 0 ? -30 : 30), 110, { size: 32, o: 1 });
+    });
+  }, { ask: done => quiz(BAND, [{
+    id: 'c-lines', prompt: ['圓 O 的半徑是 6，圓心 O 到直線 L₁、L₂、L₃ 的距離分別是 4、6、9。每條直線和圓 O 各有幾個交點？'],
+    build: blanks([
+      { parts: ['L₁：', { box: '2' }, ' 個'], why: '4 < 6：L₁ 和圓交於兩點，是割線。', hint: '比較 4 和半徑 6。' },
+      { parts: ['L₂：', { box: '1' }, ' 個'], why: '6 = 6：L₂ 和圓相切，是切線。', hint: '比較 6 和半徑 6。' },
+      { parts: ['L₃：', { box: '0' }, ' 個'], why: '9 > 6：L₃ 和圓不相交。', hint: '比較 9 和半徑 6。' },
+    ]),
+  }, {
+    id: 'c-point', prompt: ['圓 O 的直徑是 10，點 P 到圓心的距離 OP = 6。P 點在哪裡？'],
+    build: choice([['圓內'], ['圓上'], ['圓外']], 2, '半徑 = 10 ÷ 2 = 5，OP = 6 > 5，P 在圓外。', [
+      '要和半徑比，不是和直徑比：半徑是 5。', '半徑是 10 ÷ 2 = 5，OP 不等於 5。', null]),
+  }], done) }],
+
+  ['tangent', '切線的性質', (m, D) => {
+    const p = panel(0);
+    const C = [400, 540], r = 160, P = [400, 380];
+    disc(p, C, r, { fill: '#f6f3fd', 'stroke-width': 5 });
+    dotAt(p, C, null, COL.chalk);
+    plab(p, C, [C[0] + 1, C[1] - 1], 'O', null, { off: 32 });
+    seg(p, [110, 380], [920, 380], { stroke: COL.chalk, 'stroke-width': 5 });
+    lab(p, 'L', 120, 350, { size: 36, o: 1 });
+    dotAt(p, P, null, AG, 10);
+    lab(p, 'P', P[0] - 30, P[1] - 18, { size: 34, fill: AG, o: 1 });
+    const op = seg(p, C, P, { stroke: BL, 'stroke-width': 6 }, { o: 0 });
+    show(op, .4, .4);
+    // Q slides along L
+    const oq = path(p, '', { stroke: SG, 'stroke-width': 4, 'stroke-dasharray': '10 8' }, { o: 0 });
+    const Q = G(p, { o: 0 });
+    mk('circle', { r: 10, fill: SG }, Q);
+    T(Q, 'Q', { x: 10, y: -18, size: 34, weight: 600, fill: SG, font: MATH });
+    const setQ = x => { put(Q, { x, y: 380 }); oq.setAttribute('d', `M${C[0]} ${C[1]}L${x} 380`); };
+    setQ(640);
+    show(Q, m('q', .3), .3); show(oq, m('q', .3), .3);
+    const go = (from, to, t0, dur) => prog(q => setQ(from + (to - from) * q), t0, dur);
+    go(640, 200, m('q', 1), 2.4); go(200, 560, m('q', 3.6), 2);
+    const x0 = 980;
+    show(word(p, 'OQ > OP', x0, 200, { size: 38, fill: SG, weight: 700, anchor: 'start' }), m('q', 4), .4);
+    show(word(p, 'OP 是最短的線段', x0, 260, { size: 28, fill: COL.dim, anchor: 'start' }), m('perp', .3), .4);
+    rmark(p, P, [1, 0], [0, 1], m('perp', 1.4), 26);
+    show(word(p, 'OP ⊥ L', x0, 340, { size: 40, fill: OK, weight: 700, anchor: 'start' }), m('perp', 1.4), .4);
+    show(word(p, '圓心和切點的連線垂直於切線', x0, 400, { size: 28, fill: COL.chalk, anchor: 'start' }), m('perp', 4), .4);
+    show(word(p, '反過來：過 P 且垂直 OP 的直線', x0, 480, { size: 28, fill: CT, weight: 700, anchor: 'start' }), m('rev', .3), .4);
+    show(word(p, '就是圓的切線', x0, 525, { size: 28, fill: CT, weight: 700, anchor: 'start' }), m('rev', 1.5), .4);
+    // example: OP = 5, OQ = 13 -> PQ = 12 (32 px per unit)
+    go(560, 400 + 12 * 32, m('pyth', 0), 1.2);
+    slab(p, C, P, [500, 460], '5', m('pyth', .8), { fill: BL, size: 36 });
+    show(lab(p, '13', 640, 500, { size: 36, fill: SG }), m('pyth', 4.5), .4);
+    show(lab(p, '12', 592, 355, { size: 36, fill: OK }), m('ans', 2), .4);
+    show(M(p, ['PQ = ', R('13² − 5²'), ' = ', R('144'), ' = 12'], { x: x0, y: 640, size: 38, anchor: 'start', fill: OK, o: 0 }), m('ans', .5), .5);
+  }],
+
+  ['twotan', '圓外一點的兩條切線', (m, D) => {
+    const p = panel(0);
+    const O = [400, 470], r = 180, Pp = [980, 470];
+    const [A, B] = tanPts(O, r, Pp);
+    const f1 = path(p, `M${O[0]} ${O[1]}L${A[0]} ${A[1]}L${Pp[0]} ${Pp[1]}Z`, { fill: FILL, stroke: 'none' }, { o: 0 });
+    const f2 = path(p, `M${O[0]} ${O[1]}L${B[0]} ${B[1]}L${Pp[0]} ${Pp[1]}Z`, { fill: FILL2, stroke: 'none' }, { o: 0 });
+    disc(p, O, r, { 'stroke-width': 5 });
+    draw(seg(p, Pp, vadd(A, vmul(unit(vsub(A, Pp)), 60)), { stroke: COL.chalk, 'stroke-width': 5 }, { d: 0 }), .4, .7);
+    draw(seg(p, Pp, vadd(B, vmul(unit(vsub(B, Pp)), 60)), { stroke: COL.chalk, 'stroke-width': 5 }, { d: 0 }), 1, .7);
+    dotAt(p, O, null, COL.chalk); dotAt(p, Pp, null, SG, 10);
+    plab(p, O, [O[0] + 1, O[1]], 'O', null, { off: 32 });
+    lab(p, 'P', Pp[0] + 32, Pp[1] + 12, { size: 36, fill: SG, o: 1 });
+    dotAt(p, A, 1.2, AG); dotAt(p, B, 1.6, AG);
+    plab(p, A, O, 'A', 1.2); plab(p, B, O, 'B', 1.6);
+    // RHS
+    show(f1, m('rhs', .2), .5); show(f2, m('rhs', .2), .5);
+    draw(seg(p, O, A, { stroke: BL, 'stroke-width': 5 }, { d: 0 }), m('rhs', .4), .5);
+    draw(seg(p, O, B, { stroke: BL, 'stroke-width': 5 }, { d: 0 }), m('rhs', .4), .5);
+    ticks(p, O, A, 1, m('rhs', 1)); ticks(p, O, B, 1, m('rhs', 1));
+    rmarkAt(p, A, O, Pp, m('rhs', 3.4)); rmarkAt(p, B, O, Pp, m('rhs', 3.4));
+    draw(seg(p, O, Pp, { stroke: CT, 'stroke-width': 5 }, { d: 0 }), m('rhs', 6.6), .6);
+    const x0 = 1080;
+    [['OA = OB（半徑）', BL, 1], ['∠OAP = ∠OBP = 90°', OK, 3.4], ['OP = OP（共用邊）', CT, 6.6], ['△OAP ≅ △OBP（RHS）', VX, 9.6]].forEach(([s, c, t], i) =>
+      show(word(p, s, x0, 170 + i * 56, { size: 29, fill: c, weight: 700, anchor: 'start' }), m('rhs', t), .4));
+    // consequences
+    ticks(p, Pp, A, 2, m('eq', .3), SG); ticks(p, Pp, B, 2, m('eq', .3), SG);
+    show(word(p, 'PA = PB', x0, 450, { size: 40, fill: SG, weight: 700, anchor: 'start' }), m('eq', .3), .4);
+    angMark(p, Pp, A, O, 1, m('bis', .3), 70); angMark(p, Pp, O, B, 1, m('bis', .3), 70);
+    show(word(p, 'PO 平分 ∠APB', x0, 530, { size: 36, fill: AG, weight: 700, anchor: 'start' }), m('bis', .3), .4);
+    const Mx = vmul(vadd(A, B), .5);
+    draw(seg(p, A, B, { stroke: SG, 'stroke-width': 4, 'stroke-dasharray': '10 8' }, { d: 0 }), m('perp', .2), .5);
+    rmarkAt(p, Mx, Pp, A, m('perp', .6), 20);
+    show(lab(p, 'M', Mx[0] - 26, Mx[1] + 40, { size: 30, o: 0 }), m('perp', .6), .4);
+    show(word(p, 'PO 垂直平分 AB', x0, 610, { size: 36, fill: OK, weight: 700, anchor: 'start' }), m('perp', .6), .4);
+  }],
+
+  ['q4', '隨堂練習', () => {
+    const p = panel(0);
+    const O = [620, 330], r = 140, Pp = [1100, 330];
+    const [A, B] = tanFig(p, O, r, Pp, { fill: '#f6f3fd' });
+    seg(p, O, A, { stroke: BL, 'stroke-width': 4 }); seg(p, O, B, { stroke: BL, 'stroke-width': 4 });
+    seg(p, O, Pp, { stroke: CT, 'stroke-width': 4, 'stroke-dasharray': '10 8' });
+    rmarkAt(p, A, O, Pp, null, 20); rmarkAt(p, B, O, Pp, null, 20);
+    dotAt(p, O, null, COL.chalk); dotAt(p, Pp, null, SG, 9);
+    plab(p, O, [O[0] + 1, O[1]], 'O', null, { off: 30 });
+    lab(p, 'P', Pp[0] + 30, Pp[1] + 12, { size: 34, o: 1 });
+    plab(p, A, O, 'A', null); plab(p, B, O, 'B', null);
+    word(p, 'PA、PB 切圓 O 於 A、B', 1100, 120, { size: 28, fill: COL.dim, o: 1 });
+  }, { ask: done => quiz(BAND, [{
+    id: 'c-tanlen', prompt: ['PA、PB 切圓 O 於 A、B 兩點，圓 O 的半徑是 5，OP = 13。'],
+    build: blanks([
+      { parts: ['PA = ', { box: '12' }], why: 'OA ⊥ PA，PA = √(13² − 5²) = √144 = 12。', hint: '連 OA，△OAP 是直角三角形。',
+        fx: solWork([
+          { note: '半徑 OA ⊥ 切線 PA', m: ['PA = ', R('13² − 5²')] },
+          { m: ['= ', R('144'), ' = 12'], ok: true },
+        ], { col: 0, of: 2 }) },
+      { parts: ['四邊形 OAPB 的周長 = ', { box: '34' }], why: 'PB = PA = 12，周長 = 5 + 12 + 12 + 5 = 34。', hint: '兩條切線段一樣長。',
+        fx: solWork([
+          { note: '兩切線段等長', m: ['PB = PA = 12'] },
+          { m: ['5 + 12 + 12 + 5 = 34'], ok: true },
+        ], { col: 1, of: 2 }) },
+    ]),
+  }, {
+    id: 'c-tanang', prompt: ['PA、PB 切圓 O 於 A、B 兩點，∠APB = 50°。求 ∠AOB。'],
+    build: blanks([
+      { parts: ['∠AOB = ', { box: '130' }, '°'], why: '∠OAP = ∠OBP = 90°，四邊形內角和 360°：360° − 90° − 90° − 50° = 130°。', hint: '∠OAP 和 ∠OBP 是幾度？',
+        fx: solWork([
+          { note: '半徑垂直切線', m: ['∠OAP = ∠OBP = 90°'] },
+          { note: '四邊形 OAPB 內角和 360°', m: ['∠AOB = 360° − 90° − 90° − 50°'] },
+          { m: ['∠AOB = 130°'], ok: true },
+        ]) },
+    ]),
+  }], done) }],
+
+  ['chord', '弦與弦心距', (m, D) => {
+    const p = panel(0);
+    const C = [450, 450], r = 240, h = 144, hw = 192;   // r = 10, OM = 6, AM = 8 (24 px per unit)
+    const A = [C[0] - hw, C[1] + h], B = [C[0] + hw, C[1] + h], Mm = [C[0], C[1] + h];
+    disc(p, C, r, { fill: '#f6f3fd', 'stroke-width': 5 });
+    // the fold: the left half turns over the line x = C
+    const flapO = G(p, { o: 0 });
+    const flap = mk('g', {}, flapO);
+    path(flap, `${arcD(C, r, 90, 270)}Z`, { fill: FILL3, stroke: SG, 'stroke-width': 4, 'fill-opacity': .8 });
+    seg(flap, A, Mm, { stroke: CT, 'stroke-width': 6 });
+    dotAt(flap, A, null, CT, 9);
+    const setFold = k => flap.setAttribute('transform', `translate(${C[0]} 0) scale(${k} 1) translate(${-C[0]} 0)`);
+    setFold(1);
+    seg(p, A, B, { stroke: CT, 'stroke-width': 6 });
+    dotAt(p, A, null, CT, 9); dotAt(p, B, null, CT, 9);
+    lab(p, 'A', A[0] - 30, A[1] + 20, { o: 1 }); lab(p, 'B', B[0] + 30, B[1] + 20, { o: 1 });
+    show(flapO, m('fold', .3), .3);
+    prog(q => setFold(1 - 2 * q), m('fold', .6), 1.6);
+    prog(q => setFold(-1 + 2 * q), m('fold', 3), 1.2);
+    hide(flapO, m('fold', 4.2), .3);
+    const crease = seg(p, [C[0], C[1] - r - 40], [C[0], C[1] + r + 40], { stroke: SG, 'stroke-width': 4, 'stroke-dasharray': '12 9' }, { o: 0 });
+    show(crease, m('fold', 3.2), .4);
+    const O = dotAt(p, C, m('fold', 4.6), COL.chalk, 9);
+    lab(p, 'O', C[0] - 30, C[1] - 10, { o: 0 });
+    show(p.lastChild, m('fold', 4.6), .4);
+    pulse(O, m('fold', 5.2));
+    const x0 = 820;
+    show(word(p, '弦的中垂線通過圓心', x0, 180, { size: 34, fill: SG, weight: 700, anchor: 'start' }), m('fold', 5), .4);
+    // the distance from the centre
+    hide(crease, m('dist', .1), .4);
+    draw(seg(p, C, Mm, { stroke: CT, 'stroke-width': 6 }, { d: 0 }), m('dist', .3), .5);
+    lab(p, 'M', Mm[0] + 6, Mm[1] + 44, { size: 32, o: 0 });
+    show(p.lastChild, m('dist', .5), .4);
+    rmark(p, Mm, [1, 0], [0, -1], m('dist', 1), 22);
+    ticks(p, A, Mm, 1, m('dist', 3.2)); ticks(p, Mm, B, 1, m('dist', 3.2));
+    show(word(p, '弦心距：圓心到弦的距離 OM', x0, 270, { size: 30, fill: CT, weight: 700, anchor: 'start' }), m('dist', .6), .4);
+    show(word(p, 'OM ⊥ AB，AM = BM', x0, 330, { size: 34, fill: OK, weight: 700, anchor: 'start' }), m('dist', 3), .4);
+    // example
+    draw(seg(p, C, A, { stroke: BL, 'stroke-width': 5 }, { d: 0 }), m('ex', .2), .5);
+    slab(p, C, A, B, '10', m('ex', .5), { fill: BL, size: 34 });
+    show(lab(p, '8', (A[0] + Mm[0]) / 2, A[1] + 44, { size: 34, fill: CT }), m('ex', 2), .4);
+    show(word(p, 'r = 10，AB = 16，AM = 8', x0, 430, { size: 34, fill: COL.chalk, weight: 600, anchor: 'start' }), m('ex', .5), .4);
+    show(M(p, ['OM = ', R('10² − 8²'), ' = ', R('36'), ' = 6'], { x: x0, y: 530, size: 38, anchor: 'start', fill: OK, o: 0 }), m('ans', .3), .5);
+    show(lab(p, '6', C[0] + 24, C[1] + h / 2 + 12, { size: 34, fill: OK }), m('ans', 2.5), .4);
+  }],
+
+  ['compare', '弦長與弦心距', (m, D) => {
+    const p = panel(0);
+    const C = [430, 470], r = 240;
+    disc(p, C, r, { fill: '#f6f3fd', 'stroke-width': 5 });
+    dotAt(p, C, null, COL.chalk);
+    lab(p, 'O', C[0] - 28, C[1] - 12, { size: 32, o: 1 });
+    // equal chords at distance 130: one below, one turned 120°
+    const eq = G(p, { o: 0 });
+    const h0 = 130, w0 = Math.sqrt(r * r - h0 * h0);
+    [[90, 1], [-30, 1]].forEach(([a]) => {
+      const Mq = polar(C, a, h0), u = [-Math.sin(a * D2R), Math.cos(a * D2R)];
+      const P1 = vadd(Mq, vmul(u, w0)), P2 = vadd(Mq, vmul(u, -w0));
+      seg(eq, P1, P2, { stroke: VX, 'stroke-width': 6 });
+      seg(eq, C, Mq, { stroke: CT, 'stroke-width': 5 });
+      ticks(eq, C, Mq, 2, null, CT);
+      ticks(eq, P1, P2, 1, null, VX);
+      rmark(eq, Mq, unit(vsub(P1, Mq)), unit(vsub(C, Mq)), null, 18);
+    });
+    show(eq, m('equal', .2), .5);
+    const x0 = 820;
+    show(word(p, '弦等長 ⇄ 弦心距相等', x0, 220, { size: 36, fill: VX, weight: 700, anchor: 'start' }), m('equal', .6), .4);
+    hide(eq, m('move', 0), .4);
+    // one chord that moves away from the centre
+    const ch = path(p, '', { stroke: VX, 'stroke-width': 6 }, { o: 0 });
+    const om = path(p, '', { stroke: CT, 'stroke-width': 5 }, { o: 0 });
+    const barAB = mk('rect', { x: x0 + 140, y: 330, height: 30, rx: 6, fill: VX }, p);
+    const barOM = mk('rect', { x: x0 + 140, y: 400, height: 30, rx: 6, fill: CT }, p);
+    const bars = G(p, { o: 0 });
+    T(bars, '弦長', { x: x0, y: 355, size: 30, weight: 700, fill: VX });
+    T(bars, '弦心距', { x: x0, y: 425, size: 30, weight: 700, fill: CT });
+    p.append(barAB, barOM);
+    put(barAB, { o: 0 }); put(barOM, { o: 0 });
+    const setH = v => {
+      const w = Math.sqrt(r * r - v * v), y = C[1] + v;
+      ch.setAttribute('d', `M${C[0] - w} ${y}L${C[0] + w} ${y}`);
+      om.setAttribute('d', `M${C[0]} ${C[1]}L${C[0]} ${y}`);
+      barAB.setAttribute('width', w * 2 * .9); barOM.setAttribute('width', v * .9);
+    };
+    setH(130);
+    for (const e of [ch, om, bars, barAB, barOM]) show(e, m('move', .3), .4);
+    const go = (from, to, t0, dur) => prog(q => setH(from + (to - from) * q), t0, dur);
+    go(130, 40, m('long', 0), 1.6);
+    show(word(p, '弦心距愈短，弦愈長', x0, 530, { size: 34, fill: OK, weight: 700, anchor: 'start' }), m('long', 1), .4);
+    go(40, 215, m('short', 0), 2.4);
+    show(word(p, '弦心距愈長，弦愈短', x0, 600, { size: 34, fill: SG, weight: 700, anchor: 'start' }), m('short', 1.6), .4);
+  }],
+
+  ['q5', '隨堂練習', () => {
+    const p = panel(0);
+    const C = [800, 300], u = 13, r = 17 * u;
+    disc(p, C, r, { fill: '#f6f3fd', 'stroke-width': 4 });
+    dotAt(p, C, null, COL.chalk);
+    lab(p, 'O', C[0] - 26, C[1] + 10, { size: 30, o: 1 });
+    const hA = 8 * u, wA = 15 * u, hC = 15 * u, wC = 8 * u;
+    const A = [C[0] - wA, C[1] + hA], B = [C[0] + wA, C[1] + hA], Mm = [C[0], C[1] + hA];
+    const Cc = [C[0] - wC, C[1] - hC], Dd = [C[0] + wC, C[1] - hC], N = [C[0], C[1] - hC];
+    seg(p, A, B, { stroke: VX, 'stroke-width': 5 }); seg(p, Cc, Dd, { stroke: VX, 'stroke-width': 5 });
+    seg(p, C, Mm, { stroke: CT, 'stroke-width': 4 }); seg(p, C, N, { stroke: CT, 'stroke-width': 4 });
+    rmark(p, Mm, [1, 0], [0, -1], null, 16); rmark(p, N, [1, 0], [0, 1], null, 16);
+    lab(p, 'A', A[0] - 26, A[1] + 16, { size: 30, o: 1 }); lab(p, 'B', B[0] + 26, B[1] + 16, { size: 30, o: 1 });
+    lab(p, 'C', Cc[0] - 24, Cc[1] - 4, { size: 30, o: 1 }); lab(p, 'D', Dd[0] + 24, Dd[1] - 4, { size: 30, o: 1 });
+    lab(p, 'M', Mm[0] + 4, Mm[1] + 38, { size: 28, o: 1 }); lab(p, 'N', N[0] + 22, N[1] + 34, { size: 28, o: 1 });
+  }, { ask: done => quiz(BAND, [{
+    id: 'c-chord', prompt: ['圓 O 的半徑是 17，OM、ON 分別是弦 AB、CD 的弦心距。AB = 30，ON = 15。'],
+    build: blanks([
+      { parts: ['OM = ', { box: '8' }], why: 'AM = 30 ÷ 2 = 15，OM = √(17² − 15²) = √64 = 8。', hint: '弦心距平分弦：AM 是多少？',
+        fx: solWork([
+          { note: '弦心距垂直平分弦', m: ['AM = 30 ÷ 2 = 15'] },
+          { note: '連 OA，畢氏定理', m: ['OM = ', R('17² − 15²')] },
+          { m: ['= ', R('64'), ' = 8'], ok: true },
+        ], { col: 0, of: 2 }) },
+      { parts: ['CD = ', { box: '16' }], why: 'CN = √(17² − 15²) = √64 = 8，CD = 2 × 8 = 16。', hint: '先求 CN，CD 是 CN 的兩倍。',
+        fx: solWork([
+          { note: '連 OC，畢氏定理', m: ['CN = ', R('17² − 15²'), ' = 8'] },
+          { note: '弦心距平分弦', m: ['CD = 2 × 8 = 16'], ok: true },
+        ], { col: 1, of: 2 }) },
+    ]),
+  }], done) }],
+
+  ['wrap', '重點整理', (m) => {
+    const p = panel(0);
+    const items = [
+      ['', 'w1', '先看圓心角佔一整圈的多少', VX],
+      ['點、直線與圓：拿到圓心的距離和半徑 r 比較', 'w2', '小於 r：圓內／交兩點　等於 r：圓上／相切　大於 r：圓外／不相交', CT],
+      ['切線 ⊥ 過切點的半徑；兩切線段等長', 'w3', '弦心距垂直平分弦；弦愈長，弦心距愈短', OK],
+    ];
+    items.forEach(([str, mark, ex, color], i) => {
+      const g = G(p, { x: -16, y: 190 + i * 210, o: 0 });
+      mk('circle', { cx: 130, cy: -12, r: 26, fill: color }, g);
+      T(g, String(i + 1), { x: 130, y: -1, size: 30, fill: '#fff', weight: 700, anchor: 'middle' });
+      if (i === 0) {
+        let x = 180;
+        for (const s of ['弧長 = 2πr × ', F('x', 360), '，扇形面積 = πr² × ', F('x', 360)]) {
+          if (typeof s === 'string') { T(g, s, { x, size: 34, weight: 600 }); x += uiW(s, 34) + 6; }
+          else { M(g, [s], { x, y: -2, size: 32, anchor: 'start' }); x += 44; }
+        }
+      } else T(g, str, { x: 180, size: 34, weight: 600 });
+      T(g, ex, { x: 180, y: 70, size: 30, fill: color, weight: 700 });
+      tw(g, { o: 1, x: 0 }, m(mark), .6);
+    });
+  }],
+
+  ['final1', '本節練習', () => { panel(0); }, { ask: done => quiz(SCREEN, [{
+    id: 'p-line', prompt: ['圓 O 的直徑是 18，圓心 O 到直線 L 的距離是 9。直線 L 和圓 O 的關係是什麼？'],
+    build: choice([['不相交'], ['相切，L 是切線'], ['交於兩點，L 是割線']], 1, '半徑 = 18 ÷ 2 = 9，距離 = 半徑，L 和圓相切。', [
+      '距離要大於半徑才不相交；半徑是 9。', null, '距離要小於半徑才交於兩點；半徑是 18 ÷ 2 = 9，不是 18。']),
+  }, {
+    id: 'p-sector', prompt: ['一個扇形的半徑是 12，圓心角是 150°。求它的弧長和面積（答案用 ', $m('π'), ' 表示）。'],
+    build: blanks([
+      { parts: ['弧長 = ', { box: '10' }, 'π'], why: rt('2π × 12 × 150/360 = 24π × 5/12 = 10π。'), hint: rt('150° 佔一整圈的 150/360 = 5/12。'),
+        fx: solWork([
+          { note: '弧長 = 圓周長 × 圓心角所佔的比例', m: ['2π × 12 × ', F(150, 360)] },
+          { m: ['= 24π × ', F(5, 12)] },
+          { m: ['= 10π'], ok: true },
+        ], { col: 0, of: 2 }) },
+      { parts: ['面積 = ', { box: '60' }, 'π'], why: rt('π × 12² × 150/360 = 144π × 5/12 = 60π。'), hint: '扇形面積 = πr² × (圓心角 ÷ 360)。',
+        fx: solWork([
+          { note: '扇形面積 = 圓面積 × 圓心角所佔的比例', m: ['π × 12² × ', F(150, 360)] },
+          { m: ['= 144π × ', F(5, 12)] },
+          { m: ['= 60π'], ok: true },
+        ], { col: 1, of: 2 }) },
+    ]),
+  }], done, '本節練習 · 第 1 組，共 3 組') }],
+
+  ['final2', '本節練習', () => { panel(0); }, { ask: done => {
+    const tf = () => fig(360, 220, svg => {
+      const O = [100, 110], r = 72, Pp = [320, 110];
+      const [A, B] = tanFig(svg, O, r, Pp, { sw: 3, fill: '#f1edfc' });
+      seg(svg, O, A, { stroke: BL, 'stroke-width': 3 }); seg(svg, O, B, { stroke: BL, 'stroke-width': 3 });
+      seg(svg, O, Pp, { stroke: CT, 'stroke-width': 3, 'stroke-dasharray': '7 6' });
+      rmarkAt(svg, A, O, Pp, null, 14); rmarkAt(svg, B, O, Pp, null, 14);
+      lab(svg, 'O', O[0] - 22, O[1] + 9, { size: 24, o: 1 }); lab(svg, 'P', Pp[0] + 18, Pp[1] + 9, { size: 24, o: 1 });
+      lab(svg, 'A', A[0] - 4, A[1] - 12, { size: 24, o: 1 }); lab(svg, 'B', B[0] - 4, B[1] + 30, { size: 24, o: 1 });
+    });
+    quiz(SCREEN, [{
+      id: 'p-tan', prompt: ['PA、PB 切圓 O 於 A、B 兩點，OA = 6，PA = 8，PB = 3x − 4。', tf()],
+      build: blanks([
+        { parts: ['OP = ', { box: '10' }], why: 'OA ⊥ PA，OP = √(6² + 8²) = √100 = 10。', hint: '△OAP 是直角三角形，OP 是斜邊。',
+          fx: solWork([
+            { note: '半徑 OA ⊥ 切線 PA', m: ['OP = ', R('6² + 8²')] },
+            { m: ['= ', R('100'), ' = 10'], ok: true },
+          ], { col: 0, of: 2 }) },
+        { parts: ['x = ', { box: '4' }], why: 'PB = PA：3x − 4 = 8，3x = 12，x = 4。', hint: '兩條切線段一樣長。',
+          fx: solWork([
+            { note: '兩切線段等長，PB = PA', m: ['3x − 4 = 8'] },
+            { m: ['3x = 12'] },
+            { m: ['x = 4'], ok: true },
+          ], { col: 1, of: 2 }) },
+      ]),
+    }], done, '本節練習 · 第 2 組，共 3 組');
+  } }],
+
+  ['final3', '本節練習', () => { panel(0); }, { ask: done => {
+    const tunnel = () => fig(300, 264, svg => {
+      const C = [150, 132], r = 110, h = 66, w = 88;   // r = 10, OD = 6, AD = 8 (11 px per unit)
+      const A = [C[0] - w, C[1] + h], B = [C[0] + w, C[1] + h], Dd = [C[0], C[1] + h], Ct = [C[0], C[1] - r];
+      path(svg, `M${A[0]} ${A[1]}A${r} ${r} 0 1 1 ${B[0]} ${B[1]}Z`, { fill: '#f1edfc', stroke: VX, 'stroke-width': 3 });
+      seg(svg, [A[0] - 30, A[1]], [B[0] + 30, B[1]], { stroke: COL.chalk, 'stroke-width': 3 });
+      seg(svg, Ct, Dd, { stroke: SG, 'stroke-width': 3, 'stroke-dasharray': '7 6' });
+      seg(svg, C, A, { stroke: BL, 'stroke-width': 3 });
+      rmark(svg, Dd, [1, 0], [0, -1], null, 12);
+      dotAt(svg, C, null, COL.chalk, 5);
+      lab(svg, 'O', C[0] + 18, C[1] + 4, { size: 22, o: 1 });
+      lab(svg, 'A', A[0] - 4, A[1] + 26, { size: 22, o: 1 }); lab(svg, 'B', B[0] + 4, B[1] + 26, { size: 22, o: 1 });
+      lab(svg, 'C', Ct[0] + 14, Ct[1] - 6, { size: 22, o: 1 }); lab(svg, 'D', Dd[0] + 14, Dd[1] + 26, { size: 22, o: 1 });
+    });
+    quiz(SCREEN, [{
+      id: 'p-compare', prompt: ['圓 O 中，弦 AB = 10，弦 CD = 14，OM、ON 分別是 AB、CD 的弦心距。下列何者正確？'],
+      build: choice([['OM > ON'], ['OM = ON'], ['OM < ON']], 0, 'AB 比 CD 短，離圓心比較遠：弦心距 OM 比較長。', [
+        null, '兩弦不一樣長，弦心距也不一樣長。', '弦愈長，弦心距愈短；AB 比較短，OM 應該比較長。']),
+    }, {
+      id: 'p-tunnel', prompt: ['隧道的截面是圓 O 的一部分。路面寬 AB = 16 公尺，最高處 CD = 16 公尺（CD 通過圓心且垂直 AB）。求圓 O 的半徑。', tunnel()],
+      build: blanks([
+        { parts: ['半徑 = ', { box: '10' }, ' 公尺'], why: 'r² = (16 − r)² + 8²，得 r = 10。', hint: '設半徑為 r，在 △OAD 用畢氏定理。',
+          fx: solWork([
+            { note: '設半徑為 r，則 OD = 16 − r；CD 垂直平分 AB，AD = 8', m: ['r² = (16 − r)² + 8²'] },
+            { m: ['r² = 256 − 32r + r² + 64'] },
+            { m: ['32r = 320'] },
+            { m: ['r = 10'], ok: true },
+          ]) },
+      ]),
+    }], done, '本節練習 · 第 3 組，共 3 組');
+  } }],
+
+  ['finish', '完成', () => { panel(0); }, { ask: finishCard }],
+].map(([id, title, run, extra]) => ({ id, title, run, ...extra }));
+
+boot();
+</script>
+</body>
+</html>

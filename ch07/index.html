@@ -1,0 +1,551 @@
+<!doctype html>
+<html lang="zh-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>3-1 證明與推理 — 國中數學九上</title>
+<link rel="stylesheet" href="../lib/engine.css">
+<link rel="expect" href="#bar" blocking="render"><!-- hold the first frame until the player exists, so the page transition can run -->
+<style>
+/* figures inside quiz cards */
+.card .prompt figure { margin: 6px 0 0; }
+.card .prompt figure svg { display: block; }
+</style>
+</head>
+<body>
+<script src="../lib/engine.js"></script>
+<script src="../solve.js?v=20261211c"></script>
+<script src="../meis.js?v=20261211a"></script>
+<link rel="stylesheet" href="../practice.css?v=20261211a">
+<script src="audio/zh-TW/timings.js"></script>
+<script>
+'use strict';
+// 3-1 證明與推理. Beat table and decisions: books/math9a/chapters/ch07.md.
+window.MEIS_BEATS = {};
+const CHAPTER = { number: 7, title: '3-1 證明與推理', minutes: 10, language: 'zh-TW', next: '../ch08/' };
+Object.assign(TRANSLATIONS.zh, { chapterNumber: '九年級上學期 · 第 3 章', chapterComplete: '3-1 完成' });
+
+const VX = '#6b46c1';    // the figures
+const VY = '#1f6fc5';    // equal sides (tick marks)
+const CT = '#137a73';    // auxiliary and shared lines
+const AG = '#c0397a';    // angles (arcs)
+const SG = COL.task;     // reasons, questions
+const OK = '#2f8a4a';    // conclusions
+const NO = '#d14b2b';    // counterexamples
+const FILL = '#ece6fa', FILL2 = '#f6f3fc';
+
+/* ---------- vectors ---------- */
+const D2R = Math.PI / 180;
+const vadd = (a, b) => [a[0] + b[0], a[1] + b[1]], vsub = (a, b) => [a[0] - b[0], a[1] - b[1]], vmul = (a, k) => [a[0] * k, a[1] * k];
+const vlen = a => Math.hypot(a[0], a[1]), unit = a => vmul(a, 1 / vlen(a));
+const cen = Q => [Q.reduce((s, q) => s + q[0], 0) / Q.length, Q.reduce((s, q) => s + q[1], 0) / Q.length];
+const polar = (o, deg, r) => [o[0] + r * Math.cos(deg * D2R), o[1] + r * Math.sin(deg * D2R)];   // screen angles: + is clockwise
+const lerp = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+
+/* ---------- drawing helpers (t0 = null: drawn at once, for question pictures) ---------- */
+const vis = (e, t0, d = .4) => { if (t0 == null) put(e, { o: 1 }); else show(e, t0, d); return e; };
+const word = (p, str, x, y, { size = 34, fill = COL.chalk, anchor = 'middle', weight = 500, o = 0 } = {}) =>
+  T(p, str, { x, y, size, fill, anchor, weight, o });
+const lab = (p, s, x, y, { size = 36, fill = COL.chalk, anchor = 'middle', o = 0 } = {}) => M(p, [s], { x, y, size, fill, anchor, o });
+const pill = (p, str, x, y, color, { size = 32, w } = {}) => {
+  const g = G(p, { o: 0 }), ww = w || str.length * size * .9 + 60;
+  mk('rect', { x: x - ww / 2, y: y - size * .95, width: ww, height: size * 1.6, rx: size * .8, fill: color }, g);
+  T(g, str, { x, y: y + size * .05, size, weight: 700, fill: '#fff', anchor: 'middle' });
+  return g;
+};
+const pts = a => a.map(q => q.join(',')).join(' ');
+const poly = (p, a, attrs = {}) => mk('polygon', { points: pts(a), fill: FILL, stroke: VX, 'stroke-width': 4, 'stroke-linejoin': 'round', ...attrs }, p);
+const seg = (p, a, b, attrs = {}, o = {}) => path(p, `M${a[0]} ${a[1]}L${b[0]} ${b[1]}`, { stroke: VX, 'stroke-width': 4, ...attrs }, o);
+const dotAt = (p, q, t0, col = VX, r = 8) => { const g = G(p, { x: q[0], y: q[1], o: 0, s: t0 == null ? 1 : .4 }); mk('circle', { cx: 0, cy: 0, r, fill: col }, g); if (t0 == null) put(g, { o: 1 }); else pop(g, t0); return g; };
+// n small ticks across the middle of segment ab (equal lengths)
+function ticks(p, a, b, n, t0, col = VY) {
+  const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2, L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  const ux = (b[0] - a[0]) / L, uy = (b[1] - a[1]) / L, g = G(p, { o: 0 });
+  for (let i = 0; i < n; i++) {
+    const o = (i - (n - 1) / 2) * 10, cx = mx + ux * o, cy = my + uy * o;
+    seg(g, [cx - uy * 13, cy + ux * 13], [cx + uy * 13, cy - ux * 13], { stroke: col, 'stroke-width': 3.5 });
+  }
+  return vis(g, t0);
+}
+// n concentric arcs at vertex v between the rays to a and b (equal angles)
+function arcs(p, v, a, b, n, t0, r = 34, col = AG) {
+  const ang = q => Math.atan2(q[1] - v[1], q[0] - v[0]);
+  let s = ang(a), d = ang(b) - s;
+  while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI;
+  const g = G(p, { o: 0 });
+  for (let i = 0; i < n; i++) {
+    const rr = r + i * 8, at = t => [v[0] + rr * Math.cos(t), v[1] + rr * Math.sin(t)], A = at(s), B = at(s + d);
+    path(g, `M${A[0]} ${A[1]}A${rr} ${rr} 0 0 ${d > 0 ? 1 : 0} ${B[0]} ${B[1]}`, { stroke: col, 'stroke-width': 3.5 });
+  }
+  return vis(g, t0);
+}
+// labels at the vertices of Q, pushed out from its centre
+function vlabs(p, Q, names, t0, { off = 34, size = 36, fill = COL.chalk } = {}) {
+  const c = cen(Q);
+  return Q.map((q, i) => {
+    if (!names[i]) return null;
+    const d = unit(vsub(q, c));
+    return vis(lab(p, names[i], q[0] + d[0] * off, q[1] + d[1] * off + size * .33, { size, fill }), t0);
+  });
+}
+// a label beside side ab, on the side away from c
+function slab(p, a, b, c, str, t0, { off = 30, size = 32, fill = COL.chalk } = {}) {
+  const m = vmul(vadd(a, b), .5), u = unit(vsub(b, a));
+  let nrm = [-u[1], u[0]];
+  if ((m[0] - c[0]) * nrm[0] + (m[1] - c[1]) * nrm[1] < 0) nrm = vmul(nrm, -1);
+  return vis(lab(p, str, m[0] + nrm[0] * off, m[1] + nrm[1] * off + size * .33, { size, fill }), t0);
+}
+// a label inside the angle at v (between the rays to a and b)
+function alab(p, v, a, b, str, t0, { d = 70, size = 28, fill = AG } = {}) {
+  const u = unit(vadd(unit(vsub(a, v)), unit(vsub(b, v))));
+  return vis(lab(p, str, v[0] + u[0] * d, v[1] + u[1] * d + size * .33, { size, fill }), t0);
+}
+// an arrow from a to b with a filled head
+function arr(p, a, b, col, { w = 4, head = 16, dash } = {}) {
+  const g = G(p, { o: 0 }), u = unit(vsub(b, a)), n = [-u[1], u[0]], e = vsub(b, vmul(u, head));
+  seg(g, a, e, { stroke: col, 'stroke-width': w, ...(dash ? { 'stroke-dasharray': dash } : {}) });
+  mk('polygon', { points: pts([b, vadd(e, vmul(n, head * .6)), vsub(e, vmul(n, head * .6))]), fill: col }, g);
+  return g;
+}
+// one line of a proof: statement in math type, the reason in brackets in its own column
+function pRow(p, y, stmt, why, t0, { x = 640, wx = 1060, fill = COL.chalk, pre, size = 38 } = {}) {
+  const g = G(p, { o: 0 });
+  let sx = x;
+  if (pre) { T(g, pre, { x, y, size: size * .88, weight: 600, fill }); sx = x + size * 1.1; }
+  M(g, [stmt], { x: sx, y, size, fill, anchor: 'start' });
+  if (why) T(g, '（' + why + '）', { x: wx, y, size: 30, fill: SG, weight: 600 });
+  return vis(g, t0);
+}
+// a rounded box with centred lines of math
+function boxAt(p, x, y, w, hh, lines, col, { size = 34 } = {}) {
+  const g = G(p, { o: 0 });
+  mk('rect', { x: x - w / 2, y: y - hh / 2, width: w, height: hh, rx: 18, fill: '#fff', stroke: col, 'stroke-width': 4 }, g);
+  lines.forEach((s, i) => M(g, [s], { x, y: y + (i - (lines.length - 1) / 2) * size * 1.35 + size * .33, size, fill: COL.chalk }));
+  return g;
+}
+// a small picture for a quiz prompt
+function fig(w, hgt, drawIt, k = 1) {
+  const svg = mk('svg', { width: w * k, height: hgt * k, viewBox: `0 0 ${w} ${hgt}`, 'aria-hidden': 'true' });
+  drawIt(svg);
+  const f = document.createElement('figure'); f.append(svg); return f;
+}
+// a kite ABCD: A on top, C below on the same vertical, the angles at A and C halved by AC
+function kite(A, ac, angA, angC) {
+  const hA = angA / 2, hC = angC / 2, ab = ac * Math.sin(hC * D2R) / Math.sin((hA + hC) * D2R);
+  const B = polar(A, 90 + hA, ab), Dk = polar(A, 90 - hA, ab), C = [A[0], A[1] + ac];
+  return [A, B, C, Dk];
+}
+// triangle ABC, the bisector of ∠B meeting AC at D, DE // BC meeting AB at E (scaled by k, moved to o)
+function parFig(o, k) {
+  const sc = q => [o[0] + q[0] * k, o[1] + q[1] * k];
+  const A = [220, 0], B = [0, 490], C = [510, 490];
+  const ab = vlen(vsub(B, A)), t = ab / (ab + 510), Dd = lerp(A, C, t), E = lerp(A, B, t);
+  return [A, B, C, Dd, E].map(sc);
+}
+
+// the isosceles triangle of the first beats: AB = AC, AD bisects ∠BAC
+const ISO = { A: [300, 170], B: [110, 590], C: [490, 590], D: [300, 590] };
+function isoTri(p, t0) {
+  const { A, B, C, D } = ISO, g = G(p, { o: 0 });
+  poly(g, [A, B, C]);
+  seg(g, A, D, { stroke: CT, 'stroke-width': 4 });
+  vlabs(g, [A, B, C], ['A', 'B', 'C'], null);
+  lab(g, 'D', D[0], D[1] + 46, { o: 1 });
+  ticks(g, A, B, 1, null); ticks(g, A, C, 1, null);
+  arcs(g, A, B, D, 1, null, 50); arcs(g, A, D, C, 1, null, 50);
+  return vis(g, t0, .5);
+}
+
+/* ---------- beats: [id, title, run(m, D), { ask }?] ---------- */
+const BEATS = [
+  ['intro', '3-1 證明與推理', (m, D) => {
+    const g = G(scene, { o: 0, y: 24 });
+    word(g, '九年級上學期 · 第 3 章', 800, 130, { size: 30, fill: COL.dim, o: 1 });
+    word(g, '3-1 證明與推理', 800, 225, { size: 76, weight: 600, o: 1 });
+    tw(g, { o: 1, y: 0 }, .2, 1.1, out);
+    const els = [g];
+    ['4 + 7 = 11', '12 + 9 = 21', '30 + 5 = 35'].forEach((s, i) => {
+      const e = lab(scene, s, 420, 400 + i * 80, { size: 46 }); show(e, m('ex', .3 + i * 1.6), .4); els.push(e); });
+    const q = word(scene, '偶數 + 奇數 = 奇數？', 420, 660, { size: 38, fill: SG, weight: 700 });
+    show(q, m('ex', 5.4), .4); els.push(q);
+    const nope = word(scene, '例子舉不完，舉例不是證明', 420, 740, { size: 30, fill: NO, weight: 700 });
+    show(nope, m('ex', 9.5), .4); els.push(nope);
+    [['幾何證明的寫法', 4.2, VX], ['輔助線', 8.6, CT], ['代數證明', 10.4, OK]].forEach(([s, d, c], i) => {
+      const e = pill(scene, s, 1150, 420 + i * 115, c, { w: 330 }); show(e, m('topic', d), .5); els.push(e); });
+    const flow = word(scene, '已知 → 推理 → 結論', 1150, 330, { size: 36, fill: COL.chalk, weight: 700 });
+    show(flow, m('topic', 1.2), .5); els.push(flow);
+    els.forEach(x => hide(x, D - .7, .6));
+  }],
+
+  ['format', '已知、求證、證明', (m, D) => {
+    const p = panel(0);
+    isoTri(p, m('fig', .2));
+    const x0 = 790;
+    show(pill(p, '已知', 690, 150, VX, { w: 130 }), m('given', .1), .4);
+    show(word(p, '△ABC 中，AB = AC，', x0, 162, { anchor: 'start', size: 32 }), m('given', .3), .4);
+    show(word(p, 'AD 平分 ∠BAC，交 BC 於 D 點', x0, 216, { anchor: 'start', size: 32 }), m('given', .6), .4);
+    show(word(p, '題目給的條件', 1460, 162, { anchor: 'end', size: 26, fill: COL.dim }), m('given', 1), .4);
+    show(pill(p, '求證', 690, 320, OK, { w: 130 }), m('goal', .1), .4);
+    show(lab(p, 'BD = CD', x0, 332, { anchor: 'start', size: 40 }), m('goal', .3), .4);
+    show(word(p, '要說明的結論', 1460, 332, { anchor: 'end', size: 26, fill: COL.dim }), m('goal', .8), .4);
+    show(pill(p, '證明', 690, 470, SG, { w: 130 }), m('proof', .1), .4);
+    show(word(p, '從已知推到結論的過程', x0, 482, { anchor: 'start', size: 32 }), m('proof', .3), .4);
+    show(word(p, '每一步：敘述（理由）', x0, 550, { anchor: 'start', size: 32, fill: SG, weight: 700 }), m('proof', 3), .4);
+  }],
+
+  ['proof', '寫出證明', (m, D) => {
+    const p = panel(0);
+    isoTri(p, null);
+    const { A, B, C, D: Dd } = ISO;
+    word(p, '求證：BD = CD', 640, 90, { anchor: 'start', size: 30, fill: COL.dim, o: 1 });
+    show(word(p, '在 △ABD 與 △ACD 中，', 640, 170, { anchor: 'start', size: 34, weight: 600 }), .4, .4);
+    pRow(p, 250, '∵ AB = AC', '已知', m('s1', .1));
+    pRow(p, 325, '∠BAD = ∠CAD', 'AD 平分 ∠BAC', m('s2', .1), { x: 680 });
+    pRow(p, 400, 'AD = AD', '公用邊', m('s3', .1), { x: 680 });
+    pRow(p, 490, '∴ △ABD ≅ △ACD', 'SAS 全等性質', m('s4', .1), { fill: VX });
+    pRow(p, 580, 'BD = CD', '對應邊相等', m('s5', .1), { fill: OK, pre: '故' });
+    // matching marks on the figure
+    const hl = (a, b, col, t) => { const e = seg(p, a, b, { stroke: col, 'stroke-width': 12, 'stroke-opacity': .3, 'stroke-linecap': 'round' }, { o: 0 }); show(e, t, .3); hide(e, t + 2.2, .4); };
+    hl(A, B, VY, m('s1', .1)); hl(A, C, VY, m('s1', .1));
+    const ga = arcs(p, A, B, Dd, 2, m('s2', .1), 58, AG); hide(ga, m('s3', 0), .4);
+    hl(A, Dd, CT, m('s3', .1));
+    const gt = G(p, { o: 0 }); poly(gt, [A, B, Dd], { fill: VX, 'fill-opacity': .12, stroke: 'none' }); poly(gt, [A, Dd, C], { fill: VX, 'fill-opacity': .12, stroke: 'none' });
+    show(gt, m('s4', .2), .4);
+    ticks(p, B, Dd, 2, m('s5', .3), OK); ticks(p, Dd, C, 2, m('s5', .3), OK);
+  }],
+
+  ['think', '思路分析', (m, D) => {
+    const p = panel(0);
+    const X1 = 270, X2 = 800, X3 = 1300, Y = 430;
+    show(boxAt(p, X1, Y, 330, 200, ['AB = AC', '∠BAD = ∠CAD', 'AD = AD'], VX, { size: 32 }), .3, .5);
+    show(word(p, '已知', X1, Y - 125, { size: 30, fill: VX, weight: 700 }), .3, .4);
+    show(boxAt(p, X2, Y, 360, 100, ['△ABD ≅ △ACD'], VX), .3, .5);
+    show(boxAt(p, X3, Y, 260, 100, ['BD = CD'], OK), .3, .5);
+    show(word(p, '求證', X3, Y - 75, { size: 30, fill: OK, weight: 700 }), .3, .4);
+    // backwards: what is needed
+    const b1 = arr(p, [X3 - 40, Y - 110], [X2 + 60, Y - 110], SG, { dash: '12 9' });
+    show(b1, m('back', .2), .4);
+    show(word(p, '找全等的三角形', (X2 + X3) / 2 + 10, Y - 135, { size: 28, fill: SG, weight: 700 }), m('back', .5), .4);
+    const b2 = arr(p, [X2 - 70, Y - 110], [X1 + 90, Y - 150], SG, { dash: '12 9' });
+    show(b2, m('need', .2), .4);
+    show(word(p, '找三個條件', (X1 + X2) / 2 + 20, Y - 170, { size: 28, fill: SG, weight: 700 }), m('need', .5), .4);
+    show(word(p, '思路分析：由結論往回想', 800, 150, { size: 32, fill: SG, weight: 700 }), m('back', 0), .4);
+    // forwards: the written proof
+    const f1 = arr(p, [X1 + 175, Y + 30], [X2 - 190, Y + 30], OK, { w: 5 });
+    show(f1, m('fwd', .2), .4);
+    show(word(p, 'SAS', (X1 + X2) / 2 + 2, Y + 80, { size: 28, fill: OK, weight: 700 }), m('fwd', .4), .4);
+    const f2 = arr(p, [X2 + 190, Y], [X3 - 140, Y], OK, { w: 5 });
+    show(f2, m('fwd', 1.6), .4);
+    show(word(p, '對應邊相等', (X2 + X3) / 2 + 25, Y + 60, { size: 28, fill: OK, weight: 700 }), m('fwd', 1.8), .4);
+    show(word(p, '寫證明：由已知往下寫', 800, 650, { size: 32, fill: OK, weight: 700 }), m('fwd', 0), .4);
+    show(pill(p, '由結論往回想，由已知往下寫', 800, 760, VX, { size: 32, w: 560 }), m('rule', .2), .5);
+  }],
+
+  ['q1', '隨堂練習', () => {
+    const p = panel(0);
+    const O = [400, 420], A = polar(O, 205, 230), C = polar(O, 25, 230), B = polar(O, 140, 170), Dd = polar(O, -40, 170);
+    seg(p, A, C); seg(p, B, Dd); seg(p, A, B); seg(p, C, Dd);
+    ticks(p, A, O, 1, null); ticks(p, O, C, 1, null); ticks(p, B, O, 2, null); ticks(p, O, Dd, 2, null);
+    vlabs(p, [A, B, C, Dd], ['A', 'B', 'C', 'D'], null, { off: 30 });
+    lab(p, 'O', O[0], O[1] - 30, { o: 1, size: 32 });
+    word(p, 'OA = OC，OB = OD', 400, 130, { size: 30, fill: COL.dim, o: 1 });
+    word(p, '求證：AB = CD', 400, 180, { size: 30, fill: OK, weight: 700, o: 1 });
+  }, { ask: done => quiz({ x: 740, y: 70, w: 820, cls: 'side' }, [{
+    id: 'c-reason', prompt: ['在 △AOB 與 △COD 中，選出每一步的理由。'],
+    build: grid([
+      { parts: ['OA = OC'], ans: ['g'], why: '題目給的條件：已知。' },
+      { parts: ['∠AOB = ∠COD'], ans: ['v'], why: 'AC 和 BD 相交，∠AOB 和 ∠COD 是對頂角。' },
+      { parts: ['△AOB ≅ △COD'], ans: ['s'], why: 'OA = OC、夾角 ∠AOB = ∠COD、OB = OD：SAS。' },
+      { parts: ['AB = CD'], ans: ['c'], why: '全等三角形的對應邊相等。' },
+    ], [['c', '對應邊相等', CT], ['g', '已知', VX], ['s', 'SAS', OK], ['v', '對頂角相等', AG]], { multi: false, text: true }),
+  }], done) }],
+
+  ['parallel', '用平行線推理', (m, D) => {
+    const p = panel(0);
+    const [A, B, C, Dd, E] = parFig([110, 140], 1);
+    const g = G(p, { o: 0 });
+    poly(g, [A, B, C], { fill: FILL2 });
+    seg(g, B, Dd); seg(g, E, Dd, { stroke: CT });
+    vlabs(g, [A, B, C], ['A', 'B', 'C'], null);
+    lab(g, 'D', Dd[0] + 32, Dd[1] + 8, { o: 1 }); lab(g, 'E', E[0] - 32, E[1] + 8, { o: 1 });
+    show(g, m('fig', .2), .5);
+    show(word(p, '已知：BD 平分 ∠ABC，DE // BC', 740, 150, { anchor: 'start', size: 30, fill: COL.dim }), m('fig', .6), .4);
+    show(word(p, '求證：EB = ED', 740, 205, { anchor: 'start', size: 30, fill: OK, weight: 700 }), m('fig', 7), .4);
+    // ∠1 = ∠EBD, ∠2 = ∠DBC, ∠3 = ∠EDB
+    arcs(p, B, E, Dd, 1, m('a1', .2), 62); alab(p, B, E, Dd, '1', m('a1', .2), { d: 92, size: 28 });
+    arcs(p, B, Dd, C, 2, m('a1', .2), 62); alab(p, B, Dd, C, '2', m('a1', .2), { d: 100, size: 28 });
+    arcs(p, Dd, E, B, 2, m('a2', .2), 50); alab(p, Dd, E, B, '3', m('a2', .2), { d: 84, size: 28 });
+    pRow(p, 300, '∵ ∠1 = ∠2', 'BD 平分 ∠ABC', m('a1', .1), { x: 740, wx: 1060 });
+    pRow(p, 380, '∵ ∠3 = ∠2', 'DE // BC，內錯角相等', m('a2', .1), { x: 740, wx: 1060 });
+    pRow(p, 460, '∴ ∠1 = ∠3', null, m('a3', .1), { x: 740 });
+    pRow(p, 550, 'EB = ED', '等角對等邊', m('a4', 1.5), { x: 740, wx: 1060, fill: OK, pre: '故' });
+    show(word(p, '△EBD 的兩個底角相等', 740, 630, { anchor: 'start', size: 28, fill: COL.dim }), m('a4', .5), .4);
+    ticks(p, E, B, 1, m('a4', 2.4), OK); ticks(p, E, Dd, 1, m('a4', 2.4), OK);
+  }],
+
+  ['q2', '隨堂練習', () => {
+    const p = panel(0);
+    const [A, B, C, Dd, E] = parFig([560, 70], .78);
+    poly(p, [A, B, C], { fill: FILL2 });
+    seg(p, B, Dd); seg(p, E, Dd, { stroke: CT });
+    vlabs(p, [A, B, C], ['A', 'B', 'C'], null);
+    lab(p, 'D', Dd[0] + 32, Dd[1] + 8, { o: 1 }); lab(p, 'E', E[0] - 32, E[1] + 8, { o: 1 });
+    arcs(p, B, E, Dd, 1, null, 50); arcs(p, B, Dd, C, 1, null, 50); arcs(p, Dd, E, B, 1, null, 44);
+    word(p, 'BD 平分 ∠ABC，DE // BC', 1190, 160, { size: 28, fill: COL.dim, o: 1 });
+    word(p, 'ED = 7，AB = 12', 1190, 220, { size: 30, fill: VY, weight: 700, o: 1 });
+  }, { ask: done => quiz(BAND, [{
+    id: 'c-iso-why', prompt: ['已證出 ∠EBD = ∠EDB，「故 EB = ED」的理由是？'],
+    build: choice([['等角對等邊'], ['等邊對等角'], ['內錯角相等']], 0, '△EBD 中兩個角相等，它們所對的邊也相等：等角對等邊。', [
+      null, '等邊對等角是由邊相等推出角相等，這裡是由角推出邊。', '內錯角相等用在前一步，最後一步是由兩角相等推出兩邊相等。']),
+  }, {
+    id: 'c-iso', prompt: ['承上題，ED = 7，AB = 12，求 AE。'],
+    build: blanks([
+      { parts: ['AE = ', { box: '5' }], why: 'EB = ED = 7，AE = AB − EB = 12 − 7 = 5。', hint: '先由 EB = ED 求出 EB。',
+        fx: solWork([
+          { note: '等角對等邊', m: ['EB = ED = 7'] },
+          { m: ['AE = AB − EB = 12 − 7'] },
+          { m: ['AE = 5'], ok: true },
+        ]) },
+    ]),
+  }], done) }],
+
+  ['aux', '輔助線', (m, D) => {
+    const p = panel(0);
+    const A = [330, 150], B = [110, 640], C = [550, 640], Dd = [330, 480];
+    show(word(p, '輔助線：推理時自己添加的線，通常畫成虛線', 800, 80, { size: 30, fill: SG, weight: 700 }), .6, .4);
+    const g = G(p, { o: 0 });
+    poly(g, [A, B, C], { fill: FILL2 });
+    seg(g, B, Dd); seg(g, C, Dd);
+    vlabs(g, [A, B, C], ['A', 'B', 'C'], null);
+    lab(g, 'D', Dd[0], Dd[1] + 50, { o: 1 });
+    ticks(g, A, B, 1, null); ticks(g, A, C, 1, null); ticks(g, B, Dd, 2, null); ticks(g, C, Dd, 2, null);
+    show(g, m('fig', .2), .5);
+    arcs(p, B, A, Dd, 1, m('fig', 5), 56); arcs(p, C, Dd, A, 1, m('fig', 5), 56);
+    show(word(p, '已知：AB = AC，DB = DC', 740, 170, { anchor: 'start', size: 30, fill: COL.dim }), m('fig', 1), .4);
+    show(word(p, '求證：∠ABD = ∠ACD', 740, 225, { anchor: 'start', size: 30, fill: OK, weight: 700 }), m('fig', 5), .4);
+    const aux = seg(p, A, Dd, { stroke: CT, 'stroke-width': 4, 'stroke-dasharray': '12 9' }, { d: 0 });
+    draw(aux, m('line', .2), .8);
+    show(pill(p, '連接 AD', 980, 305, CT, { w: 200 }), m('line', .3), .4);
+    pRow(p, 400, '∵ AB = AC', '已知', m('sss', .1), { x: 740, wx: 1130 });
+    pRow(p, 465, 'DB = DC', '已知', m('sss', 1.2), { x: 780, wx: 1130 });
+    pRow(p, 530, 'AD = AD', '公用邊', m('sss', 2.2), { x: 780, wx: 1130 });
+    pRow(p, 610, '∴ △ABD ≅ △ACD', 'SSS 全等性質', m('sss', 4), { x: 740, wx: 1130, fill: VX });
+    pRow(p, 690, '∠ABD = ∠ACD', '對應角相等', m('eq', .2), { x: 740, wx: 1130, fill: OK, pre: '故' });
+  }],
+
+  ['q3', '隨堂練習', () => {
+    const p = panel(0);
+    const [A, B, C, Dk] = kite([800, 70], 400, 70, 50);
+    poly(p, [A, B, C, Dk], { fill: FILL2 });
+    seg(p, A, C, { stroke: CT, 'stroke-dasharray': '12 9' });
+    ticks(p, A, B, 1, null); ticks(p, A, Dk, 1, null); ticks(p, C, B, 2, null); ticks(p, C, Dk, 2, null);
+    vlabs(p, [A, B, C, Dk], ['A', 'B', 'C', 'D'], null, { off: 32 });
+    alab(p, A, B, Dk, '70°', null, { d: 70, size: 26 }); alab(p, C, B, Dk, '50°', null, { d: 100, size: 26 });
+    word(p, 'AB = AD，CB = CD', 1250, 180, { size: 30, fill: COL.dim, o: 1 });
+    word(p, '輔助線 AC', 1250, 240, { size: 30, fill: CT, weight: 700, o: 1 });
+  }, { ask: done => quiz(BAND, [{
+    id: 'c-aux-why', prompt: ['連接 AC 後，△ABC 和 △ADC 根據哪一個全等性質全等？'],
+    build: choice([['SSS'], ['SAS'], ['ASA'], ['RHS']], 0, 'AB = AD、CB = CD，AC 是公用邊：三組邊相等，SSS。', [
+      null, '還不知道哪一組角相等。', '還不知道哪一組角相等。', '圖中沒有直角。']),
+  }, {
+    id: 'c-aux', prompt: ['∠BAD = 70°，∠BCD = 50°，求 ∠B。'],
+    build: blanks([
+      { parts: ['∠B = ', { box: '120' }, '°'], why: '∠B = ∠D（對應角相等），∠B = (360° − 70° − 50°) ÷ 2 = 120°。', hint: '∠B = ∠D，四邊形內角和是 360°。',
+        fx: solWork([
+          { note: '△ABC ≅ △ADC，對應角相等', m: ['∠B = ∠D'] },
+          { note: '四邊形內角和 360°', m: ['∠B = (360° − 70° − 50°) ÷ 2'] },
+          { m: ['∠B = 120°'], ok: true },
+        ]) },
+    ]),
+  }], done) }],
+
+  ['algebra', '代數證明', (m, D) => {
+    const p = panel(0);
+    ['4 + 7 = 11', '12 + 9 = 21', '30 + 5 = 35'].forEach((s, i) => show(lab(p, s, 300, 220 + i * 75, { size: 42 }), .3 + i * .5, .4));
+    show(word(p, '⋯⋯ 檢查不完', 300, 450, { size: 30, fill: NO, weight: 700 }), m('ex', 3), .4);
+    show(pill(p, '用文字符號表示所有的數', 300, 560, SG, { size: 28, w: 380 }), m('set', 0), .4);
+    const x0 = 680;
+    show(word(p, '偶數', x0, 220, { anchor: 'start', size: 34, weight: 700, fill: VY }), m('set', 1), .4);
+    show(lab(p, '2m', x0 + 110, 220, { anchor: 'start', size: 42, fill: VY }), m('set', 1.2), .4);
+    show(word(p, '奇數', x0 + 330, 220, { anchor: 'start', size: 34, weight: 700, fill: VX }), m('set', 3), .4);
+    show(lab(p, '2n + 1', x0 + 440, 220, { anchor: 'start', size: 42, fill: VX }), m('set', 3.2), .4);
+    show(word(p, 'm、n 是整數', x0, 290, { anchor: 'start', size: 30, fill: COL.dim }), m('set', 5.5), .4);
+    show(lab(p, '2m + (2n + 1)', x0, 390, { anchor: 'start', size: 44 }), m('add', .2), .4);
+    show(lab(p, '= 2m + 2n + 1', x0 + 40, 470, { anchor: 'start', size: 44 }), m('add', 2), .4);
+    show(lab(p, '= 2(m + n) + 1', x0 + 40, 550, { anchor: 'start', size: 44, fill: OK }), m('add', 4), .4);
+    show(word(p, 'm + n 是整數，2(m + n) + 1 是奇數', x0, 640, { anchor: 'start', size: 30, fill: OK, weight: 700 }), m('odd', .2), .4);
+    show(pill(p, '偶數 + 奇數 = 奇數', x0 + 330, 740, OK, { size: 30, w: 400 }), m('odd', 3.5), .5);
+  }],
+
+  ['consec', '連續整數的和', (m, D) => {
+    const p = panel(0);
+    show(word(p, '連續三個整數的和，一定是 3 的倍數嗎？', 800, 110, { size: 34, fill: SG, weight: 700 }), .3, .4);
+    const xs = [380, 580, 780], labsN = ['n − 1', 'n', 'n + 1'], ex = ['12', '13', '14'];
+    xs.forEach((x, i) => {
+      const g = G(p, { o: 0 });
+      mk('rect', { x: x - 85, y: 190, width: 170, height: 90, rx: 16, fill: i === 1 ? FILL : '#fff', stroke: VX, 'stroke-width': 4 }, g);
+      M(g, [labsN[i]], { x, y: 248, size: 38, fill: VX });
+      show(g, m('set', .5 + i * .6), .4);
+      show(lab(p, ex[i], x, 340, { size: 36, fill: CT }), m('ex', .5), .4);
+    });
+    show(word(p, '中間的數是 n', 1050, 248, { anchor: 'start', size: 30, fill: COL.dim }), m('set', .2), .4);
+    show(lab(p, '(n − 1) + n + (n + 1)', 300, 450, { anchor: 'start', size: 44 }), m('add', .2), .4);
+    show(word(p, '−1 和 +1 抵消', 860, 450, { anchor: 'start', size: 30, fill: SG, weight: 700 }), m('add', 1.5), .4);
+    show(lab(p, '= 3n', 340, 530, { anchor: 'start', size: 48, fill: OK }), m('add', 3.5), .4);
+    show(word(p, 'n 是整數 → 3n 是 3 的倍數，也是中間數的 3 倍', 300, 620, { anchor: 'start', size: 30, fill: OK, weight: 700 }), m('mul', .5), .4);
+    show(lab(p, '12 + 13 + 14 = 39 = 3 × 13', 300, 720, { anchor: 'start', size: 42, fill: CT }), m('ex', 2), .5);
+  }],
+
+  ['q4', '隨堂練習', () => {
+    const p = panel(0);
+    word(p, '奇數的平方是奇數嗎？', 800, 170, { size: 40, fill: SG, weight: 700, o: 1 });
+    lab(p, '(2n + 1)² = 4n² + 4n + 1', 800, 270, { size: 46, o: 1 });
+    word(p, '連續五個整數的和', 800, 400, { size: 34, fill: COL.dim, o: 1 });
+    lab(p, '(n − 2) + (n − 1) + n + (n + 1) + (n + 2)', 800, 480, { size: 40, fill: VX, o: 1 });
+  }, { ask: done => quiz(BAND, [{
+    id: 'c-oddsq', prompt: ['設奇數為 ', $m('2n + 1'), '（n 是整數）。', $m('4n² + 4n + 1 = 2(  ?  ) + 1'), '，括號裡是什麼？'],
+    build: choice([[$m('2n² + 2n')], [$m('4n² + 4n')], [$m('2n² + n')]], 0, '2(2n² + 2n) + 1 = 4n² + 4n + 1；2n² + 2n 是整數，所以奇數的平方是奇數。', [
+      null, '2(4n² + 4n) + 1 = 8n² + 8n + 1，不等於 4n² + 4n + 1。', '2(2n² + n) + 1 = 4n² + 2n + 1，不等於 4n² + 4n + 1。']),
+  }, {
+    id: 'c-five', prompt: ['連續五個整數 n − 2、n − 1、n、n + 1、n + 2 的和記為 S。'],
+    build: blanks([
+      { parts: ['S = ', { box: '5' }, 'n'], why: '−2、−1、+1、+2 互相抵消，S = 5n。', hint: '把五個 n 和常數分開相加。',
+        fx: solWork([
+          { note: '五個 n，常數 −2 − 1 + 1 + 2 = 0', m: ['S = n + n + n + n + n'] },
+          { m: ['S = 5n'], ok: true },
+        ], { col: 0, of: 2 }) },
+      { parts: ['n = 21 → S = ', { box: '105' }], why: 'S = 5 × 21 = 105。', hint: '把 n = 21 代入 S = 5n。',
+        fx: solWork([
+          { m: ['S = 5n = 5 × 21'] },
+          { m: ['S = 105'], ok: true },
+        ], { col: 1, of: 2 }) },
+    ]),
+  }], done) }],
+
+  ['counter', '反例', (m, D) => {
+    const p = panel(0);
+    show(pill(p, '反例：一個不成立的例子', 800, 110, NO, { size: 30, w: 420 }), .4, .4);
+    show(word(p, '說法：若 a² > b²，則 a > b', 800, 220, { size: 38, weight: 700 }), m('claim', .2), .4);
+    show(lab(p, 'a = −5', 560, 320, { size: 42, fill: VX }), m('try', .2), .4);
+    show(lab(p, 'b = 2', 1040, 320, { size: 42, fill: VY }), m('try', .6), .4);
+    show(lab(p, 'a² = 25 > 4 = b²', 800, 410, { size: 42, fill: OK }), m('try', 3), .4);
+    show(word(p, '✓ 條件成立', 1130, 410, { anchor: 'start', size: 30, fill: OK, weight: 700 }), m('try', 4.5), .4);
+    // number line from −6 to 6
+    const X = v => 800 + v * 70, Y0 = 560;
+    const nl = G(p, { o: 0 });
+    seg(nl, [X(-6.6), Y0], [X(6.6), Y0], { stroke: COL.chalk, 'stroke-width': 3 });
+    for (let v = -6; v <= 6; v++) { seg(nl, [X(v), Y0 - 10], [X(v), Y0 + 10], { stroke: COL.chalk, 'stroke-width': 2 }); M(nl, [String(v).replace('-', '−')], { x: X(v), y: Y0 + 44, size: 26, fill: COL.dim }); }
+    show(nl, m('no', 0), .4);
+    dotAt(p, [X(-5), Y0], m('no', .4), VX, 11); dotAt(p, [X(2), Y0], m('no', .4), VY, 11);
+    show(word(p, 'a', X(-5), Y0 - 26, { size: 30, fill: VX, weight: 700 }), m('no', .4), .4);
+    show(word(p, 'b', X(2), Y0 - 26, { size: 30, fill: VY, weight: 700 }), m('no', .4), .4);
+    show(word(p, '但 −5 < 2', 800, 690, { size: 42, fill: NO, weight: 700 }), m('no', .9), .4);
+    show(word(p, '✗ 結論不成立，說法不一定對', 800, 740, { size: 30, fill: NO, weight: 700 }), m('no', 3), .4);
+    show(pill(p, '說法對 → 寫證明', 470, 830, OK, { size: 28, w: 330 }), m('sum', .2), .4);
+    show(pill(p, '說法錯 → 舉反例', 1010, 830, NO, { size: 28, w: 330 }), m('sum', 2), .4);
+  }],
+
+  ['q5', '隨堂練習', () => {
+    const p = panel(0);
+    word(p, '說法：兩個整數的和是偶數，', 800, 220, { size: 40, weight: 700, o: 1 });
+    word(p, '則這兩個整數都是偶數。', 800, 290, { size: 40, weight: 700, o: 1 });
+    word(p, '找一組數：和是偶數，但兩個數不都是偶數', 800, 400, { size: 30, fill: SG, weight: 700, o: 1 });
+  }, { ask: done => quiz(BAND, [{
+    id: 'c-counter', prompt: ['哪一組數可以當作這個說法的反例？'],
+    build: choice([['2 和 6'], ['3 和 5'], ['4 和 7'], ['1 和 2']], 1, '3 + 5 = 8 是偶數，但 3、5 都是奇數：說法不成立。', [
+      '2 + 6 = 8，兩個數都是偶數，符合說法，不是反例。', null, '4 + 7 = 11 是奇數，不符合「和是偶數」的條件。', '1 + 2 = 3 是奇數，不符合「和是偶數」的條件。']),
+  }], done) }],
+
+  ['wrap', '重點整理', (m) => {
+    const p = panel(0);
+    const items = [
+      ['幾何證明：已知、求證、證明', 'w1', '每一步：敘述（理由）', VX],
+      ['由結論往回想，由已知往下寫', 'w2', '線不夠時，畫輔助線（虛線）', CT],
+      ['代數證明用文字符號；說法錯，舉反例', 'w3', '偶數 2m，奇數 2n + 1，連續整數 n − 1、n、n + 1', OK],
+    ];
+    items.forEach(([str, mark, ex, color], i) => {
+      const g = G(p, { x: -16, y: 190 + i * 210, o: 0 });
+      mk('circle', { cx: 130, cy: -12, r: 26, fill: color }, g);
+      T(g, String(i + 1), { x: 130, y: -1, size: 30, fill: '#fff', weight: 700, anchor: 'middle' });
+      T(g, str, { x: 180, size: 34, weight: 600 });
+      T(g, ex, { x: 180, y: 70, size: 32, fill: color, weight: 700 });
+      tw(g, { o: 1, x: 0 }, m(mark), .6);
+    });
+  }],
+
+  ['final1', '本節練習', () => { panel(0); }, { ask: done => quiz(SCREEN, [{
+    id: 'p-reason', prompt: ['AB // CD，AE = DE，求證 BE = CE。選出每一步的理由。',
+      fig(300, 250, svg => {
+        const E = [150, 125], A = [40, 40], Dd = [260, 210], B = [270, 35], C = [30, 215];
+        seg(svg, A, Dd, { 'stroke-width': 3 }); seg(svg, B, C, { 'stroke-width': 3 });
+        seg(svg, A, B, { 'stroke-width': 3 }); seg(svg, C, Dd, { 'stroke-width': 3 });
+        ticks(svg, A, E, 1, null); ticks(svg, E, Dd, 1, null);
+        [[A, 'A', -18, -6], [B, 'B', 18, -6], [C, 'C', -18, 20], [Dd, 'D', 18, 20], [E, 'E', 0, -16]].forEach(([q, s, dx, dy]) => lab(svg, s, q[0] + dx, q[1] + dy, { size: 24, o: 1 }));
+      }, .72)],
+    build: grid([
+      { parts: ['∠A = ∠D'], ans: ['p'], why: 'AB // CD，∠A 和 ∠D 是內錯角。' },
+      { parts: ['∠AEB = ∠DEC'], ans: ['v'], why: 'AD 和 BC 相交，形成對頂角。' },
+      { parts: ['△ABE ≅ △DCE'], ans: ['s'], why: '∠A = ∠D、夾邊 AE = DE、∠AEB = ∠DEC：ASA。' },
+      { parts: ['BE = CE'], ans: ['c'], why: '全等三角形的對應邊相等。' },
+    ], [['s', 'ASA', OK], ['c', '對應邊相等', CT], ['p', '內錯角相等', AG], ['v', '對頂角相等', AG]], { multi: false, text: true }),
+  }], done, '本節練習 · 第 1 組，共 3 組') }],
+
+  ['final2', '本節練習', () => { panel(0); }, { ask: done => quiz(SCREEN, [{
+    id: 'p-oddsq', prompt: ['兩個連續奇數 ', $m('2n − 1'), '、', $m('2n + 1'), '（n 是整數），它們的平方差 ', $m('(2n + 1)² − (2n − 1)²'), ' 化簡後是什麼？'],
+    build: choice([[$m('8n')], [$m('4n')], [$m('2')], [$m('8n²')]], 0, '(4n² + 4n + 1) − (4n² − 4n + 1) = 8n，所以平方差一定是 8 的倍數。', [
+      null, '(2n + 1)² 的中間項是 4n，(2n − 1)² 的中間項是 −4n，相減是 8n。', 'n² 項和常數項都抵消了，剩下 n 的項。', 'n² 項會抵消：4n² − 4n² = 0。']),
+  }, {
+    id: 'p-oddsq2', prompt: ['驗算：取 15 和 13 兩個連續奇數。'],
+    build: blanks([
+      { parts: ['15² − 13² = ', { box: '56' }], why: '225 − 169 = 56。', hint: '15² = 225，13² = 169。',
+        fx: solWork([
+          { m: ['15² − 13² = 225 − 169'] },
+          { m: ['= 56'], ok: true },
+        ], { col: 0, of: 2 }) },
+      { parts: ['56 = 8 × ', { box: '7' }], why: '2n + 1 = 15，n = 7，平方差 = 8n = 56。', hint: '56 ÷ 8 = ?',
+        fx: solWork([
+          { note: '2n + 1 = 15', m: ['n = 7'] },
+          { m: ['8n = 8 × 7 = 56'], ok: true },
+        ], { col: 1, of: 2 }) },
+    ]),
+  }], done, '本節練習 · 第 2 組，共 3 組') }],
+
+  ['final3', '本節練習', () => { panel(0); }, { ask: done => {
+    const isoFig = () => fig(330, 250, svg => {
+      const A = [165, 30], B = [40, 215], C = [290, 215], Dd = [165, 215];
+      poly(svg, [A, B, C], { fill: FILL2, 'stroke-width': 3 });
+      seg(svg, A, Dd, { stroke: CT, 'stroke-width': 3 });
+      ticks(svg, A, B, 1, null); ticks(svg, A, C, 1, null);
+      arcs(svg, A, B, Dd, 1, null, 30); arcs(svg, A, Dd, C, 1, null, 30);
+      vlabs(svg, [A, B, C], ['A', 'B', 'C'], null, { size: 26, off: 22 });
+      lab(svg, 'D', 165, 244, { size: 26, o: 1 });
+    });
+    quiz(SCREEN, [{
+      id: 'p-iso-why', prompt: ['△ABC 中，AB = AC，AD 平分 ∠BAC，交 BC 於 D 點。△ABD 和 △ACD 根據哪一個全等性質全等？', isoFig()],
+      build: choice([['SSS'], ['SAS'], ['ASA'], ['RHS']], 1, 'AB = AC、∠BAD = ∠CAD、AD 是公用邊：兩邊和夾角，SAS。', [
+        'BD 和 CD 還不知道相不相等。', null, '只知道一組角相等。', '還不知道 AD 和 BC 垂直。']),
+    }, {
+      id: 'p-iso', prompt: ['承上題，BC = 18，∠B = 52°。求 BD 和 ∠BAD。'],
+      build: blanks([
+        { parts: ['BD = ', { box: '9' }], why: 'BD = CD（對應邊相等），BD = 18 ÷ 2 = 9。', hint: 'BD 和 CD 是對應邊。',
+          fx: solWork([
+            { note: '△ABD ≅ △ACD，對應邊相等', m: ['BD = CD = 18 ÷ 2'] },
+            { m: ['BD = 9'], ok: true },
+          ], { col: 0, of: 2 }) },
+        { parts: ['∠BAD = ', { box: '38' }, '°'], why: '∠ADB = ∠ADC，相加是 180°，各是 90°；∠BAD = 180° − 90° − 52° = 38°。', hint: '先說明 ∠ADB = 90°。',
+          fx: solWork([
+            { note: '對應角相等，兩角和為 180°', m: ['∠ADB = ∠ADC = 90°'] },
+            { note: '△ABD 內角和', m: ['∠BAD = 180° − 90° − 52°'] },
+            { m: ['∠BAD = 38°'], ok: true },
+          ], { col: 1, of: 2 }) },
+      ]),
+    }], done, '本節練習 · 第 3 組，共 3 組');
+  } }],
+
+  ['finish', '完成', () => { panel(0); }, { ask: finishCard }],
+].map(([id, title, run, extra]) => ({ id, title, run, ...extra }));
+
+boot();
+</script>
+</body>
+</html>

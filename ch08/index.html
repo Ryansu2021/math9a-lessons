@@ -1,0 +1,592 @@
+<!doctype html>
+<html lang="zh-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>3-2 三角形的外心、內心與重心 — 國中數學九上</title>
+<link rel="stylesheet" href="../lib/engine.css">
+<link rel="expect" href="#bar" blocking="render"><!-- hold the first frame until the player exists, so the page transition can run -->
+<style>
+/* figures inside quiz cards */
+.card .prompt figure { margin: 6px 0 0; }
+.card .prompt figure svg { display: block; }
+</style>
+</head>
+<body>
+<script src="../lib/engine.js"></script>
+<script src="../solve.js?v=20261211c"></script>
+<script src="../meis.js?v=20261211a"></script>
+<link rel="stylesheet" href="../practice.css?v=20261211a">
+<script src="audio/zh-TW/timings.js"></script>
+<script>
+'use strict';
+// 3-2 三角形的外心、內心與重心. Beat table and decisions: books/math9a/chapters/ch08.md.
+window.MEIS_BEATS = { pos: 'left' };
+const CHAPTER = { number: 8, title: '3-2 三角形的外心、內心與重心', minutes: 10, language: 'zh-TW' };
+Object.assign(TRANSLATIONS.zh, { chapterNumber: '九年級上學期 · 第 3 章', chapterComplete: '3-2 完成' });
+
+const VX = '#6b46c1';    // the triangles
+const VY = '#1f6fc5';    // radii, equal distances
+const CT = '#137a73';    // the special lines (bisectors, medians)
+const AG = '#c0397a';    // angles
+const SG = COL.task;     // properties to notice
+const OK = '#2f8a4a';    // the centres, answers
+const FILL = '#ece6fa', FILL2 = '#f6f3fc', FILL3 = '#dcefe9', FILL4 = '#fbe7d0';
+
+/* ---------- vectors and triangles ---------- */
+const D2R = Math.PI / 180;
+const vadd = (a, b) => [a[0] + b[0], a[1] + b[1]], vsub = (a, b) => [a[0] - b[0], a[1] - b[1]], vmul = (a, k) => [a[0] * k, a[1] * k];
+const vlen = a => Math.hypot(a[0], a[1]), unit = a => vmul(a, 1 / vlen(a)), dist = (a, b) => vlen(vsub(a, b));
+const cen = Q => [Q.reduce((s, q) => s + q[0], 0) / Q.length, Q.reduce((s, q) => s + q[1], 0) / Q.length];
+const mid = (a, b) => vmul(vadd(a, b), .5);
+const lerp = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+const polar = (o, deg, r) => [o[0] + r * Math.cos(deg * D2R), o[1] + r * Math.sin(deg * D2R)];
+// [A, B, C]: base BC of length bc from B = (x, y) along +x, angle angB at B and angC at C, A above
+function tri3(bc, angB, angC, x = 0, y = 0) {
+  const ab = bc * Math.sin(angC * D2R) / Math.sin((angB + angC) * D2R);
+  return [polar([x, y], -angB, ab), [x, y], [x + bc, y]];
+}
+// circumcentre and incentre of A, B, C
+function circO(A, B, C) {
+  const d = 2 * (A[0] * (B[1] - C[1]) + B[0] * (C[1] - A[1]) + C[0] * (A[1] - B[1]));
+  const s = q => q[0] * q[0] + q[1] * q[1];
+  return [(s(A) * (B[1] - C[1]) + s(B) * (C[1] - A[1]) + s(C) * (A[1] - B[1])) / d, (s(A) * (C[0] - B[0]) + s(B) * (A[0] - C[0]) + s(C) * (B[0] - A[0])) / d];
+}
+function inI(A, B, C) {
+  const a = dist(B, C), b = dist(C, A), c = dist(A, B), s = a + b + c;
+  return [(a * A[0] + b * B[0] + c * C[0]) / s, (a * A[1] + b * B[1] + c * C[1]) / s];
+}
+// the foot of the perpendicular from p to line ab
+const foot = (p, a, b) => { const u = unit(vsub(b, a)), t = (p[0] - a[0]) * u[0] + (p[1] - a[1]) * u[1]; return vadd(a, vmul(u, t)); };
+// where the bisector of the angle at v meets the opposite side ab
+const bisFoot = (v, a, b) => lerp(a, b, dist(v, a) / (dist(v, a) + dist(v, b)));
+
+/* ---------- drawing helpers (t0 = null: drawn at once, for question pictures) ---------- */
+const vis = (e, t0, d = .4) => { if (t0 == null) put(e, { o: 1 }); else show(e, t0, d); return e; };
+const word = (p, str, x, y, { size = 34, fill = COL.chalk, anchor = 'middle', weight = 500, o = 0 } = {}) =>
+  T(p, str, { x, y, size, fill, anchor, weight, o });
+const lab = (p, s, x, y, { size = 36, fill = COL.chalk, anchor = 'middle', o = 0 } = {}) => M(p, Array.isArray(s) ? s : [s], { x, y, size, fill, anchor, o });
+const pill = (p, str, x, y, color, { size = 32, w } = {}) => {
+  const g = G(p, { o: 0 }), ww = w || str.length * size * .9 + 60;
+  mk('rect', { x: x - ww / 2, y: y - size * .95, width: ww, height: size * 1.6, rx: size * .8, fill: color }, g);
+  T(g, str, { x, y: y + size * .05, size, weight: 700, fill: '#fff', anchor: 'middle' });
+  return g;
+};
+const pts = a => a.map(q => q.join(',')).join(' ');
+const poly = (p, a, attrs = {}) => mk('polygon', { points: pts(a), fill: FILL2, stroke: VX, 'stroke-width': 4, 'stroke-linejoin': 'round', ...attrs }, p);
+const seg = (p, a, b, attrs = {}, o = {}) => path(p, `M${a[0]} ${a[1]}L${b[0]} ${b[1]}`, { stroke: VX, 'stroke-width': 4, ...attrs }, o);
+const dash = { stroke: CT, 'stroke-width': 3.5, 'stroke-dasharray': '12 9' };
+// a circle as a path, so draw() can trace it
+const ring = (p, c, r, attrs = {}, o = {}) => path(p, `M${c[0] - r} ${c[1]}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0`, { stroke: VY, 'stroke-width': 3.5, fill: 'none', ...attrs }, o);
+const dotAt = (p, q, t0, col = OK, r = 9) => { const g = G(p, { x: q[0], y: q[1], o: 0, s: t0 == null ? 1 : .4 }); mk('circle', { cx: 0, cy: 0, r, fill: col }, g); if (t0 == null) put(g, { o: 1 }); else pop(g, t0); return g; };
+// right-angle mark at c, along the unit directions u and v
+function rmark(p, c, u, v, t0, k = 20, col = OK) {
+  const a = vadd(c, vmul(u, k)), b = vadd(a, vmul(v, k)), d = vadd(c, vmul(v, k));
+  return vis(path(p, `M${a[0]} ${a[1]}L${b[0]} ${b[1]}L${d[0]} ${d[1]}`, { stroke: col, 'stroke-width': 3 }, { o: 0 }), t0);
+}
+const rmarkAt = (p, c, a, b, t0, k = 20, col = OK) => rmark(p, c, unit(vsub(a, c)), unit(vsub(b, c)), t0, k, col);
+// n small ticks across the middle of segment ab (equal lengths)
+function ticks(p, a, b, n, t0, col = VY) {
+  const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2, L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  const ux = (b[0] - a[0]) / L, uy = (b[1] - a[1]) / L, g = G(p, { o: 0 });
+  for (let i = 0; i < n; i++) {
+    const o = (i - (n - 1) / 2) * 9, cx = mx + ux * o, cy = my + uy * o;
+    seg(g, [cx - uy * 11, cy + ux * 11], [cx + uy * 11, cy - ux * 11], { stroke: col, 'stroke-width': 3 });
+  }
+  return vis(g, t0);
+}
+// n concentric arcs at vertex v between the rays to a and b (equal angles)
+function arcs(p, v, a, b, n, t0, r = 34, col = AG) {
+  const ang = q => Math.atan2(q[1] - v[1], q[0] - v[0]);
+  let s = ang(a), d = ang(b) - s;
+  while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI;
+  const g = G(p, { o: 0 });
+  for (let i = 0; i < n; i++) {
+    const rr = r + i * 7, at = t => [v[0] + rr * Math.cos(t), v[1] + rr * Math.sin(t)], A = at(s), B = at(s + d);
+    path(g, `M${A[0]} ${A[1]}A${rr} ${rr} 0 0 ${d > 0 ? 1 : 0} ${B[0]} ${B[1]}`, { stroke: col, 'stroke-width': 3 });
+  }
+  return vis(g, t0);
+}
+// labels at the vertices of Q, pushed out from its centre
+function vlabs(p, Q, names, t0, { off = 34, size = 36, fill = COL.chalk } = {}) {
+  const c = cen(Q);
+  return Q.map((q, i) => {
+    if (!names[i]) return null;
+    const d = unit(vsub(q, c));
+    return vis(lab(p, names[i], q[0] + d[0] * off, q[1] + d[1] * off + size * .33, { size, fill }), t0);
+  });
+}
+// a label beside side ab, on the side away from c
+function slab(p, a, b, c, str, t0, { off = 30, size = 32, fill = COL.chalk } = {}) {
+  const m = mid(a, b), u = unit(vsub(b, a));
+  let nrm = [-u[1], u[0]];
+  if ((m[0] - c[0]) * nrm[0] + (m[1] - c[1]) * nrm[1] < 0) nrm = vmul(nrm, -1);
+  return vis(lab(p, str, m[0] + nrm[0] * off, m[1] + nrm[1] * off + size * .33, { size, fill }), t0);
+}
+// a label inside the angle at v (between the rays to a and b)
+function alab(p, v, a, b, str, t0, { d = 70, size = 28, fill = AG } = {}) {
+  const u = unit(vadd(unit(vsub(a, v)), unit(vsub(b, v))));
+  return vis(lab(p, str, v[0] + u[0] * d, v[1] + u[1] * d + size * .33, { size, fill }), t0);
+}
+// the perpendicular bisector of ab, drawn from beyond the midpoint through O and a little past it
+function pbis(p, a, b, O, t0, { tk = 1, over = 70 } = {}) {
+  const m = mid(a, b), u = unit(vsub(O, m)), g = G(p);
+  ticks(g, a, m, tk, t0); ticks(g, m, b, tk, t0);
+  rmark(g, m, unit(vsub(b, m)), u, t0, 18);
+  const L = seg(g, vsub(m, vmul(u, 50)), vadd(O, vmul(u, over)), dash, { d: 0 });
+  draw(L, t0, .7);
+  return g;
+}
+// a small picture for a quiz prompt
+function fig(w, hgt, drawIt, k = 1) {
+  const svg = mk('svg', { width: w * k, height: hgt * k, viewBox: `0 0 ${w} ${hgt}`, 'aria-hidden': 'true' });
+  drawIt(svg);
+  const f = document.createElement('figure'); f.append(svg); return f;
+}
+// a triangle with its three medians and centroid, for pictures
+function medFig(p, A, B, C, t0, { names = ['A', 'B', 'C'], feet = ['D', 'E', 'F'], size = 36, w = 4 } = {}) {
+  const Dm = mid(B, C), E = mid(C, A), Fm = mid(A, B), Gc = cen([A, B, C]), g = G(p, { o: 0 });
+  poly(g, [A, B, C], { 'stroke-width': w });
+  [[A, Dm], [B, E], [C, Fm]].forEach(([a, b]) => seg(g, a, b, { stroke: CT, 'stroke-width': w * .8 }));
+  vlabs(g, [A, B, C], names, null, { size, off: size * .95 });
+  const c = Gc;
+  [[Dm, feet[0]], [E, feet[1]], [Fm, feet[2]]].forEach(([q, s]) => { if (!s) return; const d = unit(vsub(q, c)); lab(g, s, q[0] + d[0] * size * .8, q[1] + d[1] * size * .8 + size * .33, { size: size * .85, o: 1 }); });
+  dotAt(g, Gc, null, OK, w * 2);
+  return { g: vis(g, t0), D: Dm, E, F: Fm, G: Gc };
+}
+
+/* ---------- beats: [id, title, run(m, D), { ask }?] ---------- */
+const BEATS = [
+  ['intro', '3-2 三角形的外心、內心與重心', (m, D) => {
+    const g = G(scene, { o: 0, y: 24 });
+    word(g, '九年級上學期 · 第 3 章', 800, 130, { size: 30, fill: COL.dim, o: 1 });
+    word(g, '3-2 三角形的外心、內心與重心', 800, 225, { size: 68, weight: 600, o: 1 });
+    tw(g, { o: 1, y: 0 }, .2, 1.1, out);
+    const A = [420, 380], B = [220, 760], C = [700, 730], O = circO(A, B, C), els = [g];
+    [[A, 'A 村'], [B, 'B 村'], [C, 'C 村']].forEach(([q, s], i) => {
+      els.push(dotAt(scene, q, m('town', .3 + i * .4), VX, 12));
+      const w = word(scene, s, q[0], q[1] + (i ? 52 : -26), { size: 30, fill: VX, weight: 700 }); show(w, m('town', .3 + i * .4), .4); els.push(w);
+    });
+    [A, B, C].forEach(q => { const l = seg(scene, O, q, { stroke: VY, 'stroke-width': 3.5, 'stroke-dasharray': '10 8' }, { o: 0 }); show(l, m('town', 4), .5); els.push(l); });
+    els.push(dotAt(scene, O, m('town', 4), SG, 13));
+    const qm = word(scene, '水塔？', O[0] + 60, O[1] - 20, { size: 32, fill: SG, weight: 700 }); show(qm, m('town', 4.4), .4); els.push(qm);
+    [['外心：到三頂點等距', 0, VY], ['內心：到三邊等距', 2.6, AG], ['重心：三中線的交點', 5.2, CT]].forEach(([s, d, c], i) => {
+      const e = pill(scene, s, 1170, 430 + i * 115, c, { w: 400 }); show(e, m('topic', d), .5); els.push(e); });
+    els.forEach(x => hide(x, D - .7, .6));
+  }],
+
+  ['circum', '外心', (m, D) => {
+    const p = panel(0);
+    const A = [340, 170], B = [130, 620], C = [640, 620], O = circO(A, B, C), R = dist(O, A);
+    const base = G(p, { o: 0 }); poly(base, [A, B, C]); vlabs(base, [A, B, C], ['A', 'B', 'C'], null);
+    show(base, .3, .5);
+    pbis(p, A, B, O, m('ab', .1), { tk: 1 });
+    pbis(p, B, C, O, m('bc', .1), { tk: 2 });
+    dotAt(p, O, m('bc', 1.6)); show(lab(p, 'O', O[0] + 28, O[1] - 14, { size: 32, fill: OK }), m('bc', 1.6), .4);
+    const r1 = seg(p, O, A, { stroke: VY, 'stroke-width': 4 }, { d: 0 }), r2 = seg(p, O, B, { stroke: VY, 'stroke-width': 4 }, { d: 0 }), r3 = seg(p, O, C, { stroke: VY, 'stroke-width': 4 }, { d: 0 });
+    draw(r1, m('bc', 3), .5); draw(r2, m('bc', 3), .5); draw(r3, m('bc', 8), .5);
+    pbis(p, C, A, O, m('ca', .5), { tk: 3, over: 40 });
+    const cr = ring(p, O, R, {}, { d: 0 }); draw(cr, m('circle', .3), 1.4);
+    const x0 = 800;
+    show(word(p, '中垂線上的點，到線段兩端等距', x0, 120, { anchor: 'start', size: 30, fill: SG, weight: 700 }), .6, .4);
+    const row = (y, s, why, t, col = VY) => { show(lab(p, s, x0, y, { anchor: 'start', size: 38, fill: col }), t, .4); show(word(p, why, x0 + 270, y, { anchor: 'start', size: 28, fill: COL.dim }), t + .2, .4); };
+    row(220, 'OA = OB', '（O 在 AB 的中垂線上）', m('bc', 3.2));
+    row(290, 'OB = OC', '（O 在 BC 的中垂線上）', m('bc', 8.2));
+    row(360, 'OA = OC', '（O 也在 AC 的中垂線上）', m('ca', .3));
+    show(word(p, '三條中垂線交於一點', x0, 440, { anchor: 'start', size: 32, fill: CT, weight: 700 }), m('ca', 3), .4);
+    show(word(p, '外接圓：圓心 O、半徑 OA，通過三個頂點', x0, 520, { anchor: 'start', size: 30, fill: VY, weight: 700 }), m('circle', 1), .4);
+    show(pill(p, '外心 O：三邊中垂線的交點', x0 + 280, 620, OK, { size: 30, w: 560 }), m('name', .2), .5);
+  }],
+
+  ['pos', '外心的位置', (m, D) => {
+    const p = panel(0);
+    const cases = [
+      { x: 300, y: 440, Q: [[10, -130], [-140, 90], [140, 90]], name: '銳角三角形', where: '外心在內部', t: 'acute' },
+      { x: 800, y: 440, Q: [[-120, -110], [-120, 100], [160, 100]], name: '直角三角形', where: '外心在斜邊中點', t: 'right' },
+      { x: 1290, y: 300, Q: [[-40, 40], [-150, 100], [150, 100]], name: '鈍角三角形', where: '外心在外部', t: 'obtuse' },
+    ];
+    cases.forEach(({ x, y, Q, name, where, t }) => {
+      const P = Q.map(q => [q[0] + x, q[1] + y]), O = circO(...P), R = dist(O, P[0]);
+      const g = G(p, { o: 0 });
+      poly(g, P, { 'stroke-width': 3.5 });
+      P.forEach(q => seg(g, O, q, { stroke: VY, 'stroke-width': 2.5, 'stroke-dasharray': '7 6' }));
+      if (t === 'right') rmarkAt(g, P[1], P[0], P[2], null, 18);
+      show(g, m(t, .1), .5);
+      draw(ring(p, O, R, { 'stroke-width': 3 }, { d: 0 }), m(t, .5), 1);
+      dotAt(p, O, m(t, .9));
+      show(word(p, name, x, 150, { size: 32, weight: 700 }), m(t, 0), .4);
+      show(word(p, where, x, 200, { size: 30, fill: OK, weight: 700 }), m(t, .8), .4);
+    });
+    show(word(p, '外接圓半徑 = 斜邊 ÷ 2', 800, 690, { size: 30, fill: VY, weight: 700 }), m('right', 4), .4);
+    show(lab(p, '15 ÷ 2 = 7.5', 800, 750, { size: 36, fill: VY }), m('right', 9), .4);
+  }],
+
+  ['q1', '隨堂練習', () => {
+    const p = panel(0);
+    const A = [520, 110], B = [520, 326], C = [808, 326], O = mid(A, C);
+    ring(p, O, dist(O, A), { 'stroke-width': 3 });
+    poly(p, [A, B, C]); rmarkAt(p, B, A, C, null, 20);
+    seg(p, O, B, { stroke: VY, 'stroke-width': 3, 'stroke-dasharray': '8 6' });
+    vlabs(p, [A, B, C], ['A', 'B', 'C'], null); dotAt(p, O, null); lab(p, 'O', O[0] + 6, O[1] - 18, { size: 30, fill: OK, o: 1 });
+    slab(p, A, B, C, '12', null, { fill: VY }); slab(p, B, C, A, '16', null, { fill: VY, off: 32 });
+    word(p, '∠B = 90°，O 是外心', 1200, 180, { size: 30, fill: COL.dim, o: 1 });
+  }, { ask: done => quiz(BAND, [{
+    id: 'c-circ-r', prompt: ['直角 △ABC 中，∠B = 90°，AB = 12，BC = 16。求斜邊 AC 和外接圓半徑 R。'],
+    build: blanks([
+      { parts: ['AC = ', { box: '20' }], why: 'AC = √(12² + 16²) = √400 = 20。', hint: '用畢氏定理。',
+        fx: solWork([
+          { note: '畢氏定理', m: ['AC = ', R('12² + 16²'), ' = ', R('400')] },
+          { m: ['AC = 20'], ok: true },
+        ], { col: 0, of: 2 }) },
+      { parts: ['R = ', { box: '10' }], why: '直角三角形的外心在斜邊中點，R = 20 ÷ 2 = 10。', hint: '外心在斜邊中點。',
+        fx: solWork([
+          { note: '外心在斜邊中點', m: ['R = AC ÷ 2 = 20 ÷ 2'] },
+          { m: ['R = 10'], ok: true },
+        ], { col: 1, of: 2 }) },
+    ]),
+  }, {
+    id: 'c-circ-x', prompt: ['O 是某三角形的外心，OA = 2x + 3，OB = 4x − 5。求 x 和 OC。'],
+    build: blanks([
+      { parts: ['x = ', { box: '4' }], why: 'OA = OB：2x + 3 = 4x − 5，2x = 8，x = 4。', hint: '外心到三頂點等距：OA = OB。',
+        fx: solWork([
+          { note: '外心到三頂點等距', m: ['4x − 5 = 2x + 3'] },
+          { m: ['2x = 8'] },
+          { m: ['x = 4'], ok: true },
+        ], { col: 0, of: 2 }) },
+      { parts: ['OC = ', { box: '11' }], why: 'OC = OA = 2 × 4 + 3 = 11。', hint: 'OC = OA。',
+        fx: solWork([
+          { m: ['OC = OA = 2 × 4 + 3'] },
+          { m: ['OC = 11'], ok: true },
+        ], { col: 1, of: 2 }) },
+    ]),
+  }], done) }],
+
+  ['incenter', '內心', (m, D) => {
+    const p = panel(0);
+    const [A, B, C] = tri3(520, 64, 46, 120, 630), I = inI(A, B, C);
+    const base = G(p, { o: 0 }); poly(base, [A, B, C]); vlabs(base, [A, B, C], ['A', 'B', 'C'], null);
+    show(base, .3, .5);
+    const fb = bisFoot(B, A, C), fc = bisFoot(C, A, B), fa = bisFoot(A, B, C);
+    draw(seg(p, B, fb, dash, { d: 0 }), m('bis', 4), .7); arcs(p, B, A, I, 1, m('bis', 4.6), 44); arcs(p, B, I, C, 1, m('bis', 4.6), 52);
+    draw(seg(p, C, fc, dash, { d: 0 }), m('bis', 6), .7); arcs(p, C, B, I, 2, m('bis', 6.6), 44); arcs(p, C, I, A, 2, m('bis', 6.6), 60);
+    dotAt(p, I, m('bis', 7.4)); show(lab(p, 'I', I[0] + 22, I[1] - 14, { size: 32, fill: OK }), m('bis', 7.4), .4);
+    const P = foot(I, A, B), Q = foot(I, B, C), Rr = foot(I, C, A);
+    [[P, 'P', A, B], [Q, 'Q', B, C], [Rr, 'R', C, A]].forEach(([f, s, a, b], i) => {
+      const t = m('dist', .2 + i * .5);
+      draw(seg(p, I, f, { stroke: VY, 'stroke-width': 4 }, { d: 0 }), t, .4);
+      rmark(p, f, unit(vsub(b, a)), unit(vsub(I, f)), t + .3, 16);
+      const d = unit(vsub(f, I)); show(lab(p, s, f[0] + d[0] * 30, f[1] + d[1] * 30 + 11, { size: 30 }), t + .3, .4);
+    });
+    draw(seg(p, A, fa, dash, { d: 0 }), m('dist', 4), .7); arcs(p, A, B, I, 3, m('dist', 4.6), 40); arcs(p, A, I, C, 3, m('dist', 4.6), 58);
+    draw(ring(p, I, dist(I, Q), {}, { d: 0 }), m('circle', .3), 1.2);
+    const x0 = 820;
+    show(word(p, '角平分線上的點，到角的兩邊等距', x0, 130, { anchor: 'start', size: 30, fill: SG, weight: 700 }), m('bis', .2), .4);
+    show(lab(p, 'IP = IQ = IR', x0, 240, { anchor: 'start', size: 40, fill: VY }), m('dist', 1.5), .4);
+    show(word(p, 'I 也在 ∠A 的平分線上：三線交於一點', x0, 320, { anchor: 'start', size: 30, fill: CT, weight: 700 }), m('dist', 4.2), .4);
+    show(word(p, '內切圓：圓心 I，和三邊都相切', x0, 410, { anchor: 'start', size: 30, fill: VY, weight: 700 }), m('circle', 1), .4);
+    show(pill(p, '內心 I：三內角平分線的交點', x0 + 280, 510, OK, { size: 30, w: 560 }), m('name', .2), .5);
+    show(word(p, '內心一定在三角形內部', x0, 590, { anchor: 'start', size: 30, fill: COL.dim }), m('name', 3), .4);
+  }],
+
+  ['bic', '∠BIC 與 ∠A', (m, D) => {
+    const p = panel(0);
+    const [A, B, C] = tri3(520, 60, 50, 110, 640), I = inI(A, B, C);
+    poly(p, [A, B, C]); vlabs(p, [A, B, C], ['A', 'B', 'C'], null, { o: 1 });
+    seg(p, B, I, { stroke: CT }); seg(p, C, I, { stroke: CT });
+    dotAt(p, I, null); lab(p, 'I', I[0], I[1] - 24, { size: 32, fill: OK, o: 1 });
+    arcs(p, A, B, C, 1, .3, 40); alab(p, A, B, C, '70°', .3, { d: 74 });
+    arcs(p, B, A, I, 1, m('given', 1), 56); arcs(p, B, I, C, 1, m('half', .3), 64, SG);
+    arcs(p, C, B, I, 2, m('given', 1), 56); arcs(p, C, I, A, 2, m('half', .3), 64, SG);
+    arcs(p, I, B, C, 1, m('calc', .3), 34, OK); alab(p, I, B, C, '125°', m('calc', 2), { d: 66, fill: OK });
+    const x0 = 760;
+    show(lab(p, '∠ABC + ∠ACB = 180° − 70° = 110°', x0, 210, { anchor: 'start', size: 36 }), m('given', .8), .4);
+    show(lab(p, '∠IBC + ∠ICB = 110° ÷ 2 = 55°', x0, 300, { anchor: 'start', size: 36, fill: SG }), m('half', .8), .4);
+    show(lab(p, '∠BIC = 180° − 55° = 125°', x0, 390, { anchor: 'start', size: 36, fill: OK }), m('calc', .5), .4);
+    const rule = G(p, { o: 0 });
+    mk('rect', { x: x0 - 20, y: 470, width: 520, height: 130, rx: 20, fill: '#fff', stroke: OK, 'stroke-width': 4 }, rule);
+    M(rule, ['∠BIC = 90° + ', F(1, 2), '∠A'], { x: x0 + 240, y: 552, size: 44, fill: OK });
+    show(rule, m('rule', .5), .5);
+    show(lab(p, '90° + 35° = 125°', x0 + 240, 660, { size: 34, fill: COL.dim }), m('rule', 3), .4);
+  }],
+
+  ['q2', '隨堂練習', () => {
+    const p = panel(0);
+    const [A, B, C] = tri3(440, 66, 50, 560, 470), I = inI(A, B, C);
+    poly(p, [A, B, C]); vlabs(p, [A, B, C], ['A', 'B', 'C'], null);
+    seg(p, B, I, { stroke: CT }); seg(p, C, I, { stroke: CT });
+    dotAt(p, I, null); lab(p, 'I', I[0], I[1] - 22, { size: 30, fill: OK, o: 1 });
+    arcs(p, A, B, C, 1, null, 36); alab(p, A, B, C, '64°', null, { d: 70 });
+    arcs(p, I, B, C, 1, null, 30, OK); alab(p, I, B, C, '?', null, { d: 56, fill: OK });
+    word(p, 'I 是 △ABC 的內心', 1250, 200, { size: 30, fill: COL.dim, o: 1 });
+  }, { ask: done => quiz(BAND, [{
+    id: 'c-bic', prompt: ['I 是 △ABC 的內心，∠A = 64°。'],
+    build: blanks([
+      { parts: ['∠IBC + ∠ICB = ', { box: '58' }, '°'], why: '∠ABC + ∠ACB = 180° − 64° = 116°，一半是 58°。', hint: '先求 ∠ABC + ∠ACB，再除以 2。',
+        fx: solWork([
+          { m: ['∠ABC + ∠ACB = 180° − 64° = 116°'] },
+          { note: 'BI、CI 平分 ∠B、∠C', m: ['∠IBC + ∠ICB = 116° ÷ 2 = 58°'], ok: true },
+        ], { col: 0, of: 2 }) },
+      { parts: ['∠BIC = ', { box: '122' }, '°'], why: '∠BIC = 180° − 58° = 122°，也等於 90° + 32°。', hint: '△IBC 的內角和是 180°。',
+        fx: solWork([
+          { note: '△IBC 內角和', m: ['∠BIC = 180° − 58°'] },
+          { m: ['∠BIC = 122°'], ok: true },
+          { note: '驗算', m: ['90° + ', F(1, 2), ' × 64° = 122°'] },
+        ], { col: 1, of: 2 }) },
+    ]),
+  }], done) }],
+
+  ['area', '內切圓半徑與面積', (m, D) => {
+    const p = panel(0);
+    const k = 30, x = (14 * 14 + 13 * 13 - 15 * 15) / (2 * 14);    // B at the origin, BC = 14 along x, AB = 13, CA = 15
+    const B = [110, 620], C = [110 + 14 * k, 620], A = [110 + x * k, 620 - Math.sqrt(169 - x * x) * k], I = inI(A, B, C);
+    const parts = [[A, B, FILL], [B, C, FILL3], [C, A, FILL4]].map(([a, b, f]) => { const g = G(p, { o: 0 }); poly(g, [a, b, I], { fill: f, stroke: 'none' }); return g; });
+    poly(p, [A, B, C], { fill: 'none' }); vlabs(p, [A, B, C], ['A', 'B', 'C'], null, { o: 1 });
+    draw(ring(p, I, dist(I, foot(I, B, C)), { 'stroke-width': 3 }, { d: 0 }), .4, 1);
+    dotAt(p, I, .6); show(lab(p, 'I', I[0] - 22, I[1] - 10, { size: 30, fill: OK }), .6, .4);
+    parts.forEach((g, i) => show(g, m('split', .3 + i * .4), .4));
+    [A, B, C].forEach((q, i) => draw(seg(p, I, q, { stroke: CT, 'stroke-width': 3 }, { d: 0 }), m('split', .2 + i * .4), .4));
+    [[A, B], [B, C], [C, A]].forEach(([a, b], i) => {
+      const f = foot(I, a, b), t = m('split', 2.4 + i * .5);
+      draw(seg(p, I, f, { stroke: VY, 'stroke-width': 4 }, { d: 0 }), t, .4);
+      rmark(p, f, unit(vsub(b, a)), unit(vsub(I, f)), t + .2, 14);
+      const q = lerp(I, f, .5), n = unit(vsub(b, a)); show(lab(p, 'r', q[0] + n[0] * 18, q[1] + n[1] * 18 + 10, { size: 30, fill: VY }), t + .3, .4);
+    });
+    slab(p, A, B, C, '13', m('ex', 1), { fill: COL.chalk }); slab(p, B, C, A, '14', m('ex', 1), { fill: COL.chalk }); slab(p, C, A, B, '15', m('ex', 1), { fill: COL.chalk });
+    const x0 = 740;
+    show(word(p, '面積', x0, 190, { anchor: 'start', size: 34, weight: 700 }), m('sum', .2), .5);
+    show(lab(p, ['= ', F(1, 2), 'AB·r + ', F(1, 2), 'BC·r + ', F(1, 2), 'CA·r'], x0 + 80, 190, { anchor: 'start', size: 36 }), m('sum', .2), .5);
+    show(lab(p, ['= ', F(1, 2), 'r(AB + BC + CA)'], x0 + 80, 300, { anchor: 'start', size: 36 }), m('sum', 3), .5);
+    show(pill(p, '面積 = 半徑 × 周長 ÷ 2', x0 + 330, 400, OK, { size: 32, w: 480 }), m('sum', 6), .5);
+    show(word(p, '面積 84，周長 13 + 14 + 15 = 42', x0, 500, { anchor: 'start', size: 30, fill: COL.dim }), m('ex', 2), .4);
+    show(lab(p, '84 = r × 42 ÷ 2', x0, 570, { anchor: 'start', size: 38 }), m('ex', 5), .4);
+    show(lab(p, 'r = 84 × 2 ÷ 42 = 4', x0, 640, { anchor: 'start', size: 38, fill: OK }), m('ex', 8), .4);
+  }],
+
+  ['q3', '隨堂練習', () => {
+    const p = panel(0);
+    const C = [560, 400], Aq = [560, 160], B = [880, 400], I = [640, 320];
+    poly(p, [Aq, B, C]); rmarkAt(p, C, Aq, B, null, 20);
+    ring(p, I, 80, { 'stroke-width': 3 }); dotAt(p, I, null); lab(p, 'I', I[0] + 18, I[1] - 12, { size: 28, fill: OK, o: 1 });
+    vlabs(p, [Aq, B, C], ['A', 'B', 'C'], null);
+    slab(p, C, Aq, B, '6', null, { fill: VY }); slab(p, C, B, Aq, '8', null, { fill: VY, off: 34 });
+    word(p, '∠C = 90°，I 是內心', 1230, 200, { size: 30, fill: COL.dim, o: 1 });
+  }, { ask: done => quiz(BAND, [{
+    id: 'c-inr', prompt: ['直角 △ABC 中，∠C = 90°，AC = 6，BC = 8。求 AB 和內切圓半徑 r。'],
+    build: blanks([
+      { parts: ['AB = ', { box: '10' }], why: 'AB = √(6² + 8²) = 10。', hint: '用畢氏定理。',
+        fx: solWork([
+          { note: '畢氏定理', m: ['AB = ', R('6² + 8²'), ' = 10'], ok: true },
+        ], { col: 0, of: 2 }) },
+      { parts: ['r = ', { box: '2' }], why: '面積 = 6 × 8 ÷ 2 = 24，周長 = 24，24 = r × 24 ÷ 2，r = 2。', hint: '面積 = 半徑 × 周長 ÷ 2。',
+        fx: solWork([
+          { note: '面積 6 × 8 ÷ 2 = 24，周長 6 + 8 + 10 = 24', m: ['24 = r × 24 ÷ 2'] },
+          { m: ['r = 2'], ok: true },
+        ], { col: 1, of: 2 }) },
+    ]),
+  }], done) }],
+
+  ['centroid', '重心', (m, D) => {
+    const p = panel(0);
+    const A = [330, 140], B = [110, 640], C = [660, 640];
+    const Dm = mid(B, C), E = mid(C, A), Fm = mid(A, B), Gc = cen([A, B, C]);
+    const base = G(p, { o: 0 }); poly(base, [A, B, C]); vlabs(base, [A, B, C], ['A', 'B', 'C'], null);
+    show(base, .3, .5);
+    [[A, Dm, B, C, 1, 'D'], [B, E, C, A, 2, 'E'], [C, Fm, A, B, 3, 'F']].forEach(([v, f, a, b, n, s], i) => {
+      const t = i === 0 ? 1.2 : m('med', .2 + (i - 1) * 1);
+      ticks(p, a, f, n, t); ticks(p, f, b, n, t);
+      const d = unit(vsub(f, Gc)); show(lab(p, s, f[0] + d[0] * 32, f[1] + d[1] * 32 + 12, { size: 32 }), t, .4);
+      draw(seg(p, v, f, { stroke: CT, 'stroke-width': 4 }, { d: 0 }), t + .3, .7);
+    });
+    dotAt(p, Gc, m('meet', .5), OK, 10); show(lab(p, 'G', Gc[0] + 26, Gc[1] - 10, { size: 32, fill: OK }), m('meet', .5), .4);
+    // balancing on a fingertip
+    const tip = G(p, { o: 0 });
+    path(tip, `M${Gc[0] - 16} ${Gc[1] + 260}L${Gc[0] - 12} ${Gc[1] + 40}Q${Gc[0]} ${Gc[1] + 14} ${Gc[0] + 12} ${Gc[1] + 40}L${Gc[0] + 16} ${Gc[1] + 260}`, { stroke: SG, 'stroke-width': 4, fill: '#fde9cf' });
+    show(tip, m('name', 2.5), .5); hide(tip, m('two', 0), .4);
+    const x0 = 820;
+    show(word(p, '中線：頂點到對邊中點的線段', x0, 170, { anchor: 'start', size: 30, fill: CT, weight: 700 }), 1, .4);
+    show(word(p, '三條中線交於一點 G', x0, 260, { anchor: 'start', size: 32, weight: 700 }), m('meet', .6), .4);
+    show(pill(p, '重心 G：三條中線的交點', x0 + 260, 360, OK, { size: 30, w: 520 }), m('name', .2), .5);
+    show(word(p, '紙板頂在重心上，可以保持平衡', x0, 450, { anchor: 'start', size: 30, fill: SG, weight: 700 }), m('name', 2.5), .4);
+    show(word(p, '找重心：畫兩條中線，交點就是 G', x0, 530, { anchor: 'start', size: 30, fill: COL.dim }), m('two', .3), .4);
+    show(word(p, '重心一定在三角形內部', x0, 600, { anchor: 'start', size: 30, fill: COL.dim }), m('two', 4), .4);
+  }],
+
+  ['ratio', '重心分中線 2 : 1', (m, D) => {
+    const p = panel(0);
+    const A = [330, 140], B = [110, 640], C = [660, 640], Dm = mid(B, C), Gc = cen([A, B, C]);
+    poly(p, [A, B, C]); vlabs(p, [A, B, C], ['A', 'B', 'C'], null, { o: 1 });
+    lab(p, 'D', Dm[0], Dm[1] + 44, { size: 32, o: 1 });
+    ticks(p, B, Dm, 1, null); ticks(p, Dm, C, 1, null);
+    [[B, mid(C, A)], [C, mid(A, B)]].forEach(([a, b]) => seg(p, a, b, { stroke: CT, 'stroke-width': 3, 'stroke-opacity': .45 }));
+    const ag = seg(p, A, Gc, { stroke: VX, 'stroke-width': 9, 'stroke-linecap': 'round' }, { o: 0 }), gd = seg(p, Gc, Dm, { stroke: CT, 'stroke-width': 9, 'stroke-linecap': 'round' }, { o: 0 });
+    show(ag, m('ratio', .2), .4); show(gd, m('ratio', .2), .4);
+    dotAt(p, Gc, null, OK, 10); lab(p, 'G', Gc[0] + 28, Gc[1] + 4, { size: 32, fill: OK, o: 1 });
+    show(lab(p, '2', (A[0] + Gc[0]) / 2 - 30, (A[1] + Gc[1]) / 2, { size: 36, fill: VX }), m('ratio', 1), .4);
+    show(lab(p, '1', (Gc[0] + Dm[0]) / 2 - 28, (Gc[1] + Dm[1]) / 2 + 10, { size: 36, fill: CT }), m('ratio', 1), .4);
+    show(lab(p, '8', (A[0] + Gc[0]) / 2 + 30, (A[1] + Gc[1]) / 2, { size: 34, fill: VX }), m('ex', 3), .4);
+    show(lab(p, '4', (Gc[0] + Dm[0]) / 2 + 28, (Gc[1] + Dm[1]) / 2 + 10, { size: 34, fill: CT }), m('ex', 6.5), .4);
+    const x0 = 800;
+    show(lab(p, 'AG : GD = 2 : 1', x0, 200, { anchor: 'start', size: 44, fill: VX }), m('ratio', .6), .4);
+    show(word(p, '靠頂點的一段是另一段的 2 倍', x0, 270, { anchor: 'start', size: 30, fill: COL.dim }), m('ratio', 2), .4);
+    show(lab(p, 'AD = 12', x0, 380, { anchor: 'start', size: 40 }), m('ex', .2), .4);
+    show(lab(p, ['AG = 12 × ', F(2, 3), ' = 8'], x0, 470, { anchor: 'start', size: 40, fill: VX }), m('ex', 2), .4);
+    show(lab(p, ['GD = 12 × ', F(1, 3), ' = 4'], x0, 570, { anchor: 'start', size: 40, fill: CT }), m('ex', 5.5), .4);
+  }],
+
+  ['six', '六塊面積相等', (m, D) => {
+    const p = panel(0);
+    const A = [330, 140], B = [110, 640], C = [660, 640], Dm = mid(B, C), E = mid(C, A), Fm = mid(A, B), Gc = cen([A, B, C]);
+    const pieces = [[A, Fm], [Fm, B], [B, Dm], [Dm, C], [C, E], [E, A]];
+    const gs = pieces.map(([a, b], i) => { const g = G(p, { o: 0 }); poly(g, [a, b, Gc], { fill: i % 2 ? FILL3 : FILL4, stroke: 'none' }); return g; });
+    poly(p, [A, B, C], { fill: 'none' }); vlabs(p, [A, B, C], ['A', 'B', 'C'], null, { o: 1 });
+    [[A, Dm], [B, E], [C, Fm]].forEach(([a, b]) => seg(p, a, b, { stroke: CT, 'stroke-width': 3.5 }));
+    dotAt(p, Gc, null, OK, 9); lab(p, 'G', Gc[0] + 26, Gc[1] + 6, { size: 30, fill: OK, o: 1 });
+    gs.forEach((g, i) => show(g, m('six', .2 + i * .35), .35));
+    pieces.forEach(([a, b]) => { const c = cen([a, b, Gc]); show(lab(p, '6', c[0], c[1] + 12, { size: 32 }), m('ex', 2.5), .4); });
+    const hl = G(p, { o: 0 }); poly(hl, [A, B, Gc], { fill: 'none', stroke: AG, 'stroke-width': 6 }); show(hl, m('ex', 6), .4);
+    const x0 = 800;
+    show(word(p, '六個小三角形面積相等', x0, 190, { anchor: 'start', size: 34, weight: 700, fill: CT }), m('six', .5), .4);
+    show(lab(p, '△ABC = 36', x0, 300, { anchor: 'start', size: 40 }), m('ex', .2), .4);
+    show(lab(p, '36 ÷ 6 = 6', x0, 380, { anchor: 'start', size: 40 }), m('ex', 1.8), .4);
+    show(lab(p, '△ABG = 6 × 2 = 12', x0, 480, { anchor: 'start', size: 40, fill: AG }), m('ex', 6), .4);
+    show(lab(p, ['△ABG = ', F(1, 3), '△ABC'], x0, 580, { anchor: 'start', size: 40, fill: AG }), m('ex', 9), .4);
+  }],
+
+  ['q4', '隨堂練習', () => {
+    const p = panel(0);
+    const { G: Gc, D: Dm } = medFig(p, [640, 80], [470, 470], [900, 470], null, { feet: ['D', 'E', 'F'] });
+    word(p, 'G 是 △ABC 的重心', 1250, 160, { size: 30, fill: COL.dim, o: 1 });
+    word(p, 'AD = 15，△ABC 面積 = 48', 1250, 220, { size: 30, fill: VY, weight: 700, o: 1 });
+    lab(p, 'G', Gc[0] + 30, Gc[1] + 30, { size: 28, fill: OK, o: 1 });
+  }, { ask: done => quiz(BAND, [{
+    id: 'c-cent', prompt: ['G 是 △ABC 的重心，中線 AD = 15，△ABC 的面積是 48。求 AG 和 △ABG 的面積。'],
+    build: blanks([
+      { parts: ['AG = ', { box: '10' }], why: 'AG : GD = 2 : 1，AG 是 AD 的三分之二：15 ÷ 3 × 2 = 10。', hint: 'AG 是 AD 的三分之二。',
+        fx: solWork([
+          { note: 'AG : GD = 2 : 1', m: ['AG = 15 × ', F(2, 3)] },
+          { m: ['AG = 10'], ok: true },
+        ], { col: 0, of: 2 }) },
+      { parts: ['△ABG = ', { box: '16' }], why: '△ABG 是 6 小塊中的 2 塊：48 ÷ 3 = 16。', hint: '△ABG 是 △ABC 的三分之一。',
+        fx: solWork([
+          { note: '六塊相等，△ABG 佔兩塊', m: ['△ABG = 48 × ', F(1, 3)] },
+          { m: ['△ABG = 16'], ok: true },
+        ], { col: 1, of: 2 }) },
+    ]),
+  }], done) }],
+
+  ['equi', '三心合一', (m, D) => {
+    const p = panel(0);
+    const s = 460, h = s * Math.sqrt(3) / 2, A = [380, 150], B = [380 - s / 2, 150 + h], C = [380 + s / 2, 150 + h], Gc = cen([A, B, C]);
+    poly(p, [A, B, C]); vlabs(p, [A, B, C], ['A', 'B', 'C'], null, { o: 1 });
+    const Dm = mid(B, C);
+    draw(seg(p, A, Dm, { stroke: CT, 'stroke-width': 5 }, { d: 0 }), m('line', .2), .6);
+    show(lab(p, 'D', Dm[0], Dm[1] + 44, { size: 32 }), m('line', .2), .4);
+    rmarkAt(p, Dm, C, A, m('line', 1.5), 20); ticks(p, B, Dm, 1, m('line', 1.5)); ticks(p, Dm, C, 1, m('line', 1.5));
+    arcs(p, A, B, Dm, 1, m('line', 5.5), 50); arcs(p, A, Dm, C, 1, m('line', 5.5), 50);
+    [[B, mid(C, A)], [C, mid(A, B)]].forEach(([a, b]) => draw(seg(p, a, b, { stroke: CT, 'stroke-width': 4 }, { d: 0 }), m('same', .2), .6));
+    dotAt(p, Gc, m('same', .8), OK, 10);
+    draw(ring(p, Gc, dist(Gc, A), { 'stroke-width': 3 }, { d: 0 }), m('same', 1.6), 1);
+    draw(ring(p, Gc, dist(Gc, Dm), { 'stroke-width': 3, stroke: AG }, { d: 0 }), m('same', 2.4), 1);
+    const x0 = 820;
+    [['AD ⊥ BC，BD = CD', '→ 中垂線', 1.6], ['∠BAD = ∠CAD', '→ 角平分線', 5.6], ['D 是 BC 的中點', '→ 中線', 8]].forEach(([a, b, t], i) => {
+      show(word(p, a, x0, 190 + i * 80, { anchor: 'start', size: 32 }), m('line', t), .4);
+      show(word(p, b, x0 + 340, 190 + i * 80, { anchor: 'start', size: 32, fill: CT, weight: 700 }), m('line', t + .4), .4);
+    });
+    show(pill(p, '正三角形：外心 = 內心 = 重心', x0 + 300, 470, OK, { size: 30, w: 600 }), m('same', 1), .5);
+    show(word(p, '外接圓和內切圓同一個圓心', x0, 560, { anchor: 'start', size: 30, fill: VY, weight: 700 }), m('same', 3), .4);
+  }],
+
+  ['q5', '隨堂練習', () => {
+    const p = panel(0);
+    word(p, '外心、內心、重心', 800, 120, { size: 40, weight: 700, fill: SG, o: 1 });
+  }, { ask: done => quiz({ x: 200, y: 170, w: 1200, cls: 'side' }, [{
+    id: 'c-which', prompt: ['每一個敘述，說的是哪一個心？可以選不只一個。'],
+    build: grid([
+      { parts: ['三條中線的交點'], ans: ['g'], why: '中線的交點是重心。' },
+      { parts: ['到三個頂點的距離相等'], ans: ['o'], why: '外心在三邊的中垂線上，到三頂點等距。' },
+      { parts: ['一定在三角形的內部'], ans: ['i', 'g'], why: '內心和重心一定在內部；外心可能在外部或斜邊中點。' },
+      { parts: ['到三邊的距離相等'], ans: ['i'], why: '內心在三條角平分線上，到三邊等距。' },
+    ], [['o', '外心', VY], ['i', '內心', AG], ['g', '重心', CT]], { text: true }),
+  }], done) }],
+
+  ['wrap', '重點整理', (m) => {
+    const p = panel(0);
+    const items = [
+      ['外心：三邊中垂線的交點，到三頂點等距', 'w1', '直角三角形的外心在斜邊中點，R = 斜邊 ÷ 2', VY],
+      ['內心：三內角平分線的交點，到三邊等距', 'w2', '∠BIC = 90° + ∠A 的一半；面積 = r × 周長 ÷ 2', AG],
+      ['重心：三中線的交點', 'w3', 'AG : GD = 2 : 1；六個小三角形面積相等', CT],
+    ];
+    items.forEach(([str, mark, ex, color], i) => {
+      const g = G(p, { x: -16, y: 190 + i * 210, o: 0 });
+      mk('circle', { cx: 130, cy: -12, r: 26, fill: color }, g);
+      T(g, String(i + 1), { x: 130, y: -1, size: 30, fill: '#fff', weight: 700, anchor: 'middle' });
+      T(g, str, { x: 180, size: 34, weight: 600 });
+      T(g, ex, { x: 180, y: 70, size: 32, fill: color, weight: 700 });
+      tw(g, { o: 1, x: 0 }, m(mark), .6);
+    });
+  }],
+
+  ['final1', '本節練習', () => { panel(0); }, { ask: done => quiz(SCREEN, [{
+    id: 'p-obtuse', prompt: ['鈍角三角形的外心在哪裡？'],
+    build: choice([['三角形的內部'], ['三角形的外部'], ['最長邊的中點']], 1, '鈍角三角形的外心在三角形的外部。', [
+      '外心在內部的是銳角三角形。', null, '外心在斜邊中點的是直角三角形。']),
+  }, {
+    id: 'p-circ', prompt: ['直角 △ABC 中，∠C = 90°，AC = 10，BC = 24，O 是外心。求 AB 和 OC。'],
+    build: blanks([
+      { parts: ['AB = ', { box: '26' }], why: 'AB = √(10² + 24²) = √676 = 26。', hint: '用畢氏定理。',
+        fx: solWork([
+          { note: '畢氏定理', m: ['AB = ', R('10² + 24²'), ' = ', R('676')] },
+          { m: ['AB = 26'], ok: true },
+        ], { col: 0, of: 2 }) },
+      { parts: ['OC = ', { box: '13' }], why: '外心是斜邊中點，OC = OA = OB = 26 ÷ 2 = 13。', hint: '外心到三頂點等距，O 是斜邊中點。',
+        fx: solWork([
+          { note: '外心在斜邊 AB 的中點', m: ['OC = OA = 26 ÷ 2'] },
+          { m: ['OC = 13'], ok: true },
+        ], { col: 1, of: 2 }) },
+    ]),
+  }], done, '本節練習 · 第 1 組，共 3 組') }],
+
+  ['final2', '本節練習', () => { panel(0); }, { ask: done => quiz(SCREEN, [{
+    id: 'p-bic', prompt: ['I 是 △ABC 的內心，∠BIC = 128°。求 ∠A。'],
+    build: blanks([
+      { parts: ['∠A = ', { box: '76' }, '°'], why: '90° + ∠A 的一半 = 128°，∠A 的一半 = 38°，∠A = 76°。', hint: '∠BIC = 90° + ∠A 的一半。',
+        fx: solWork([
+          { m: ['90° + ', F(1, 2), '∠A = 128°'] },
+          { m: [F(1, 2), '∠A = 38°'] },
+          { m: ['∠A = 76°'], ok: true },
+        ]) },
+    ]),
+  }, {
+    id: 'p-inarea', prompt: ['△ABC 的周長是 30，內切圓半徑是 3。求 △ABC 的面積。'],
+    build: blanks([
+      { parts: ['△ABC = ', { box: '45' }], why: '面積 = 3 × 30 ÷ 2 = 45。', hint: '面積 = 半徑 × 周長 ÷ 2。',
+        fx: solWork([
+          { note: '面積 = 半徑 × 周長 ÷ 2', m: ['3 × 30 ÷ 2'] },
+          { m: ['= 45'], ok: true },
+        ]) },
+    ]),
+  }], done, '本節練習 · 第 2 組，共 3 組') }],
+
+  ['final3', '本節練習', () => { panel(0); }, { ask: done => quiz(SCREEN, [{
+    id: 'p-cent', prompt: ['G 是 △ABC 的重心，中線 AD 交 BC 於 D，AG = 14，△ABC 的面積是 54。求 GD 和 △BGD 的面積。'],
+    build: blanks([
+      { parts: ['GD = ', { box: '7' }], why: 'AG : GD = 2 : 1，GD = 14 ÷ 2 = 7。', hint: 'AG 是 GD 的 2 倍。',
+        fx: solWork([
+          { note: 'AG : GD = 2 : 1', m: ['GD = 14 ÷ 2'] },
+          { m: ['GD = 7'], ok: true },
+        ], { col: 0, of: 2 }) },
+      { parts: ['△BGD = ', { box: '9' }], why: '三中線把面積分成 6 等份，△BGD = 54 ÷ 6 = 9。', hint: '△BGD 是六個小三角形之一。',
+        fx: solWork([
+          { note: '六個小三角形面積相等', m: ['△BGD = 54 ÷ 6'] },
+          { m: ['△BGD = 9'], ok: true },
+        ], { col: 1, of: 2 }) },
+    ]),
+  }], done, '本節練習 · 第 3 組，共 3 組') }],
+
+  ['finish', '完成', () => { panel(0); }, { ask: finishCard }],
+].map(([id, title, run, extra]) => ({ id, title, run, ...extra }));
+
+boot();
+</script>
+</body>
+</html>

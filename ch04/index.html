@@ -1,0 +1,597 @@
+<!doctype html>
+<html lang="zh-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>1-4 相似三角形的應用 — 國中數學九上</title>
+<link rel="stylesheet" href="../lib/engine.css">
+<link rel="expect" href="#bar" blocking="render"><!-- hold the first frame until the player exists, so the page transition can run -->
+<style>
+/* figures inside quiz cards */
+.card .prompt figure { margin: 6px 0 0; }
+.card .prompt figure svg { display: block; }
+</style>
+</head>
+<body>
+<script src="../lib/engine.js"></script>
+<script src="../solve.js?v=20261211c"></script>
+<script src="../meis.js?v=20261211a"></script>
+<link rel="stylesheet" href="../practice.css?v=20261211a">
+<script src="audio/zh-TW/timings.js"></script>
+<script>
+'use strict';
+// 1-4 相似三角形的應用. Beat table and decisions: books/math9a/chapters/ch04.md.
+window.MEIS_BEATS = {};
+const CHAPTER = { number: 4, title: '1-4 相似三角形的應用', minutes: 10, language: 'zh-TW', next: '../ch05/' };
+Object.assign(TRANSLATIONS.zh, { chapterNumber: '九年級上學期 · 第 1 章', chapterComplete: '1-4 完成' });
+
+const VX = '#6b46c1';    // the unknown height or distance, the large triangle
+const VY = '#1f6fc5';    // ratios, corresponding sides, measured lengths
+const CT = '#137a73';    // the altitude CD, the small triangle
+const AG = '#c0397a';    // angles
+const SG = COL.task;     // questions, things to notice
+const OK = '#2f8a4a';    // similar, holds
+const NO = '#d14b2b';    // does not hold
+const FILL = '#e6dff8', FILL2 = '#dbe8f8', FILL3 = '#d6eeea';
+
+/* ---------- vectors and triangles ---------- */
+const D2R = Math.PI / 180;
+const vadd = (a, b) => [a[0] + b[0], a[1] + b[1]], vsub = (a, b) => [a[0] - b[0], a[1] - b[1]], vmul = (a, k) => [a[0] * k, a[1] * k];
+const vlen = a => Math.hypot(a[0], a[1]), unit = a => vmul(a, 1 / vlen(a));
+const lerp = (a, b, k) => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k];
+const cen = Q => [Q.reduce((s, q) => s + q[0], 0) / Q.length, Q.reduce((s, q) => s + q[1], 0) / Q.length];
+const polar = (o, deg, r) => [o[0] + r * Math.cos(deg * D2R), o[1] + r * Math.sin(deg * D2R)];   // screen angles: + is clockwise
+// [A, B, C]: base BC of length bc along +x from B = (0, 0), angle angB at B and angC at C, A above the base
+function tri3(bc, angB, angC) {
+  const ab = bc * Math.sin(angC * D2R) / Math.sin((angB + angC) * D2R);
+  return [polar([0, 0], -angB, ab), [0, 0], [bc, 0]];
+}
+// [A, B, C] from the sides a = BC, b = CA, c = AB
+function triS(a, b, c) { const x = (a * a + c * c - b * b) / (2 * a); return [[x, -Math.sqrt(c * c - x * x)], [0, 0], [a, 0]]; }
+const centered = Q => { const c = cen(Q); return Q.map(q => vsub(q, c)); };
+const place = (L, x, y, k = 1) => L.map(([u, v]) => [x + u * k, y + v * k]);
+const scaleFrom = (O, Q, k) => Q.map(q => lerp(O, q, k));
+
+/* ---------- drawing helpers (t0 = null: drawn at once, for question pictures) ---------- */
+const vis = (e, t0, d = .4) => { if (t0 == null) put(e, { o: 1 }); else show(e, t0, d); return e; };
+const word = (p, str, x, y, { size = 34, fill = COL.chalk, anchor = 'middle', weight = 500, o = 0 } = {}) =>
+  T(p, str, { x, y, size, fill, anchor, weight, o });
+const lab = (p, s, x, y, { size = 36, fill = COL.chalk, anchor = 'middle', o = 0 } = {}) => M(p, Array.isArray(s) ? s : [s], { x, y, size, fill, anchor, o });
+const pill = (p, str, x, y, color, { size = 32, w } = {}) => {
+  const g = G(p, { o: 0 }), ww = w || str.length * size * .62 + 70;
+  mk('rect', { x: x - ww / 2, y: y - size * .95, width: ww, height: size * 1.6, rx: size * .8, fill: color }, g);
+  T(g, str, { x, y: y + size * .05, size, weight: 700, fill: '#fff', anchor: 'middle' });
+  return g;
+};
+const pts = a => a.map(q => q.join(',')).join(' ');
+const poly = (p, a, attrs = {}) => mk('polygon', { points: pts(a), fill: FILL, stroke: VX, 'stroke-width': 4, 'stroke-linejoin': 'round', ...attrs }, p);
+const seg = (p, a, b, attrs = {}, o = {}) => path(p, `M${a[0]} ${a[1]}L${b[0]} ${b[1]}`, { stroke: VX, 'stroke-width': 4, ...attrs }, o);
+const dotAt = (p, q, t0, col = VX, r = 8) => { const g = G(p, { x: q[0], y: q[1], o: 0, s: t0 == null ? 1 : .4 }); mk('circle', { cx: 0, cy: 0, r, fill: col }, g); if (t0 == null) put(g, { o: 1 }); else pop(g, t0); return g; };
+function rmark(p, c, u, v, t0, k = 22, col = OK) {
+  const a = vadd(c, vmul(u, k)), b = vadd(a, vmul(v, k)), d = vadd(c, vmul(v, k));
+  return vis(path(p, `M${a[0]} ${a[1]}L${b[0]} ${b[1]}L${d[0]} ${d[1]}`, { stroke: col, 'stroke-width': 3.5 }, { o: 0 }), t0);
+}
+const rmarkAt = (p, c, a, b, t0, k = 22) => rmark(p, c, unit(vsub(a, c)), unit(vsub(b, c)), t0, k);
+// n small ticks across the middle of segment ab (equal lengths)
+function ticks(p, a, b, n, t0, col = VY) {
+  const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2, L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  const ux = (b[0] - a[0]) / L, uy = (b[1] - a[1]) / L, g = G(p, { o: 0 });
+  for (let i = 0; i < n; i++) {
+    const o = (i - (n - 1) / 2) * 10, cx = mx + ux * o, cy = my + uy * o;
+    seg(g, [cx - uy * 13, cy + ux * 13], [cx + uy * 13, cy - ux * 13], { stroke: col, 'stroke-width': 3.5 });
+  }
+  return vis(g, t0);
+}
+// n concentric arcs at vertex v between the rays to a and b (equal angles)
+function arcs(p, v, a, b, n, t0, r = 30, col = AG) {
+  const ang = q => Math.atan2(q[1] - v[1], q[0] - v[0]);
+  let s = ang(a), d = ang(b) - s;
+  while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI;
+  const g = G(p, { o: 0 });
+  for (let i = 0; i < n; i++) {
+    const rr = r + i * 7, at = t => [v[0] + rr * Math.cos(t), v[1] + rr * Math.sin(t)], A = at(s), B = at(s + d);
+    path(g, `M${A[0]} ${A[1]}A${rr} ${rr} 0 0 ${d > 0 ? 1 : 0} ${B[0]} ${B[1]}`, { stroke: col, 'stroke-width': 3.5 });
+  }
+  return vis(g, t0);
+}
+// arcs at every vertex of a triangle: 1, 2, 3 arcs at Q[0], Q[1], Q[2]
+const triArcs = (p, Q, t0, r = 28) => [0, 1, 2].map(i => { const nb = [[1, 2], [2, 0], [0, 1]][i]; return arcs(p, Q[i], Q[nb[0]], Q[nb[1]], i + 1, t0, r); });
+// labels at the vertices of Q, pushed out from its centre
+function vlabs(p, Q, names, t0, { off = 32, size = 36, fill = COL.chalk } = {}) {
+  const c = cen(Q);
+  return Q.map((q, i) => {
+    if (!names[i]) return null;
+    const d = unit(vsub(q, c));
+    return vis(lab(p, names[i], q[0] + d[0] * off, q[1] + d[1] * off + size * .33, { size, fill }), t0);
+  });
+}
+// a label beside side ab, on the side away from c
+function slab(p, a, b, c, str, t0, { off = 28, size = 32, fill = VY } = {}) {
+  const m = vmul(vadd(a, b), .5), u = unit(vsub(b, a));
+  let nrm = [-u[1], u[0]];
+  if ((m[0] - c[0]) * nrm[0] + (m[1] - c[1]) * nrm[1] < 0) nrm = vmul(nrm, -1);
+  return vis(lab(p, str, m[0] + nrm[0] * off, m[1] + nrm[1] * off + size * .33, { size, fill }), t0);
+}
+// a label inside the angle at v (between the rays to a and b)
+function alab(p, v, a, b, str, t0, { d = 66, size = 26, fill = AG } = {}) {
+  const u = unit(vadd(unit(vsub(a, v)), unit(vsub(b, v))));
+  return vis(lab(p, str, v[0] + u[0] * d, v[1] + u[1] * d + size * .33, { size, fill }), t0);
+}
+// a small picture for a quiz prompt
+function fig(w, hgt, drawIt) {
+  const svg = mk('svg', { width: w, height: hgt, viewBox: `0 0 ${w} ${hgt}`, 'aria-hidden': 'true' });
+  drawIt(svg);
+  const f = document.createElement('figure'); f.append(svg); return f;
+}
+// card text: every a/b in the string becomes a stacked fraction (the book never shows a slash fraction)
+const rt = str => str.split(/(−?\d+\/\d+)/).filter(Boolean).map(t => {
+  const f = t.match(/^(−?)(\d+)\/(\d+)$/);
+  return f ? $m(...(f[1] ? ['−'] : []), F(+f[2], +f[3])) : t;
+});
+const NB = ' ';   // thousands are grouped with a no-break space
+const GR = '#8a6a43', LEAF = '#7fb77e', SKY = '#cfe6f7';
+/* ---------- scene pieces ---------- */
+const ground = (p, x0, x1, y) => seg(p, [x0, y], [x1, y], { stroke: '#8f8a7a', 'stroke-width': 4 });
+function person(p, x, yb, h, col = CT) {   // a stick figure whose eye is h above the ground at x
+  const g = G(p, { o: 0 }), hr = Math.max(7, h * .11);
+  seg(g, [x, yb], [x, yb - h + hr * 1.2], { stroke: col, 'stroke-width': 5, 'stroke-linecap': 'round' });
+  mk('circle', { cx: x, cy: yb - h + hr * .2, r: hr, fill: '#fff', stroke: col, 'stroke-width': 4 }, g);
+  seg(g, [x - h * .16, yb - h * .55], [x + h * .16, yb - h * .55], { stroke: col, 'stroke-width': 4, 'stroke-linecap': 'round' });
+  seg(g, [x, yb - h * .3], [x - h * .12, yb], { stroke: col, 'stroke-width': 4 }); seg(g, [x, yb - h * .3], [x + h * .12, yb], { stroke: col, 'stroke-width': 4 });
+  return g;
+}
+function tree(p, x, yb, h) {               // a tree whose top is h above the ground at x
+  const g = G(p, { o: 0 }), r = h * .26;
+  mk('rect', { x: x - 9, y: yb - h + r, width: 18, height: h - r, fill: GR }, g);
+  mk('circle', { cx: x, cy: yb - h + r, r, fill: LEAF, 'fill-opacity': .85 }, g);
+  return g;
+}
+function sunAt(p, x, y) {
+  const g = G(p, { o: 0 });
+  for (let i = 0; i < 8; i++) seg(g, polar([x, y], i * 45, 46), polar([x, y], i * 45, 62), { stroke: SG, 'stroke-width': 4, 'stroke-linecap': 'round' });
+  mk('circle', { cx: x, cy: y, r: 36, fill: '#f6c445' }, g);
+  return g;
+}
+const ray = (p, a, b, attrs = {}) => seg(p, a, b, { stroke: SG, 'stroke-width': 3, 'stroke-dasharray': '10 8', ...attrs }, { o: 0 });
+const mline = (p, s, x, y, t0, { size = 36, fill = COL.chalk } = {}) => show(lab(p, s, x, y, { size, fill, anchor: 'start' }), t0, .4);
+const wline = (p, s, x, y, t0, { size = 30, fill = COL.chalk } = {}) => show(word(p, s, x, y, { size, fill, weight: 700, anchor: 'start' }), t0, .4);
+// the right triangle A, B (hypotenuse on the ground line) with C above: AD = ad, DB = db units of u px; returns {A, B, C, D}
+function altFig(A, ad, db, u) {
+  const h = Math.sqrt(ad * db), D = [A[0] + ad * u, A[1]];
+  return { A, B: [A[0] + (ad + db) * u, A[1]], C: [D[0], A[1] - h * u], D };
+}
+function drawAlt(p, F0, t0, { size = 32 } = {}) {
+  const { A, B, C, D } = F0, g = G(p, { o: 0 });
+  poly(g, [A, B, C]);
+  seg(g, C, D, { stroke: CT, 'stroke-width': 4 });
+  rmarkAt(g, C, A, B, null, 18); rmarkAt(g, D, C, B, null, 16);
+  vlabs(g, [A, B, C], ['A', 'B', 'C'], null, { size });
+  lab(g, 'D', D[0], D[1] + size * 1.1, { size, o: 1 });
+  return vis(g, t0);
+}
+// a right triangle with its hypotenuse on the ground: the vertex of angle α at (x, y), hypotenuse h, the leg next to α a (units of u)
+const rtTarget = (x, y, h, a, u) => { const o = Math.sqrt(h * h - a * a); return [[x, y], [x + a * a / h * u, y - a * o / h * u], [x + h * u, y]]; };
+// a triangle that slides, turns and flips from src to dst (vertex by vertex), its labels following
+function morph(p, src, dst, names, attrs, t0, dur) {
+  const g = G(p, { o: 0 }), e = poly(g, src, attrs), L = names.map(n => lab(g, n, 0, 0, { size: 30, o: 1 }));
+  const at = q => {
+    const Q = src.map((s, i) => lerp(s, dst[i], q)), c = cen(Q);
+    e.setAttribute('points', pts(Q));
+    Q.forEach((v, i) => { const d = vlen(vsub(v, c)) > 1 ? unit(vsub(v, c)) : [0, 0]; put(L[i], { x: v[0] + d[0] * 28, y: v[1] + d[1] * 28 + 10 }); });
+  };
+  at(0);
+  prog(q => at(q), t0, dur, io);
+  return g;
+}
+
+/* ---------- beats: [id, title, run(m, D), { ask }?] ---------- */
+const BEATS = [
+  ['intro', '1-4 相似三角形的應用', (m, D) => {
+    const g = G(scene, { o: 0, y: 24 });
+    word(g, '九年級上學期 · 第 1 章', 800, 130, { size: 30, fill: COL.dim, o: 1 });
+    word(g, '1-4 相似三角形的應用', 800, 225, { size: 76, weight: 600, o: 1 });
+    tw(g, { o: 1, y: 0 }, .2, 1.1, out);
+    const yb = 720, pic = G(scene, { o: 0 });
+    ground(pic, 80, 960, yb);
+    const tr = tree(pic, 600, yb, 380); put(tr, { o: 1 });
+    const pe = person(pic, 240, yb, 95); put(pe, { o: 1 });
+    show(pic, 1, .5);
+    const su = sunAt(scene, 110, 380); show(su, 1.2, .5);
+    const k = 1.25, tipT = [600 + 380 * k, yb], tipP = [240 + 95 * k, yb];
+    const sh = G(scene, { o: 0 });
+    seg(sh, [600, yb], tipT, { stroke: '#6b6b6b', 'stroke-width': 9, 'stroke-opacity': .5 });
+    seg(sh, [240, yb], tipP, { stroke: '#6b6b6b', 'stroke-width': 9, 'stroke-opacity': .5 });
+    show(sh, m('pic', .3), .5);
+    const rs = G(scene, { o: 0 });
+    seg(rs, [600, yb - 380], tipT, { stroke: SG, 'stroke-width': 3, 'stroke-dasharray': '10 8' });
+    seg(rs, [240, yb - 95], tipP, { stroke: SG, 'stroke-width': 3, 'stroke-dasharray': '10 8' });
+    show(rs, m('pic', 1), .5);
+    const q = word(scene, '樹有多高？', 860, 430, { size: 36, fill: SG, weight: 700 });
+    show(q, m('pic', .6), .4);
+    const els = [g, pic, su, sh, rs, q];
+    [['斜邊上的高與相似', 0, CT], ['測量高度與距離', 2.8, VX], ['地圖的比例尺', 5.8, VY]].forEach(([s, d, c], i) => {
+      const e = pill(scene, s, 1220, 420 + i * 110, c, { w: 360 }); show(e, m('topic', d), .5); els.push(e); });
+    els.forEach(x => hide(x, D - .7, .6));
+  }],
+
+  ['mother', '斜邊上的高', (m, D) => {
+    const p = panel(0);
+    const F0 = altFig([70, 470], 9, 16, 16), { A, B, C, D: Dd } = F0;
+    const base = G(p, { o: 0 }); poly(base, [A, B, C], { fill: '#f4f1fb' }); rmarkAt(base, C, A, B, null, 18);
+    vlabs(base, [A, B, C], ['A', 'B', 'C'], null, { size: 32 }); show(base, .3, .5);
+    draw(seg(p, C, Dd, { stroke: CT, 'stroke-width': 5 }, { d: 0 }), 1.2, .6);
+    rmarkAt(p, Dd, C, B, 1.6, 16);
+    show(lab(p, 'D', Dd[0], Dd[1] + 36, { size: 32 }), 1.4, .4);
+    show(word(p, 'CD ⊥ AB', 290, 590, { size: 30, fill: CT, weight: 700 }), 1.8, .4);
+    const f1 = G(p, { o: 0 }); poly(f1, [A, Dd, C], { fill: FILL3, stroke: CT }); show(f1, m('split', .2), .4);
+    const f2 = G(p, { o: 0 }); poly(f2, [C, Dd, B], { fill: FILL2, stroke: VY }); show(f2, m('split', .9), .4);
+    const u = 12, y0 = 470;
+    const T1 = rtTarget(580, y0, 15, 9, u), T2 = rtTarget(880, y0, 20, 12, u), T3 = rtTarget(1215, y0, 25, 15, u);
+    const g1 = morph(p, [A, Dd, C], T1, ['A', 'D', 'C'], { fill: FILL3, stroke: CT }, m('pull', .4), 1.8);
+    const g2 = morph(p, [C, Dd, B], T2, ['C', 'D', 'B'], { fill: FILL2, stroke: VY }, m('pull', .8), 1.8);
+    const g3 = morph(p, [A, C, B], T3, ['A', 'C', 'B'], { fill: FILL, stroke: VX }, m('pull', 1.2), 1.8);
+    [g1, g2, g3].forEach(e => show(e, m('pull', .2), .3));
+    [T1, T2, T3].forEach((T, i) => {
+      rmarkAt(p, T[1], T[0], T[2], m('pull', 3.2), 14);
+      arcs(p, T[0], T[1], T[2], 1, m('angle', .5 + (i === 1 ? 5 : 0)), 26);
+      arcs(p, T[2], T[0], T[1], 2, m('angle', 5 + (i === 0 ? -4.5 : 0)), 26);
+    });
+    show(word(p, "∠A 共用、都有直角", 680, 560, { size: 28, fill: AG, weight: 700 }), m('angle', .8), .4);
+    show(word(p, "∠B 共用、都有直角", 1230, 560, { size: 28, fill: AG, weight: 700 }), m('angle', 5.2), .4);
+    show(lab(p, '△ACB ∼ △ADC ∼ △CDB', 800, 690, { size: 48, fill: OK }), m('name', .3), .5);
+    show(pill(p, 'AA 相似性質', 800, 775, OK, { w: 260 }), m('name', 1.2), .4);
+  }],
+
+  ['rel', '斜邊上的高：邊長關係', (m, D) => {
+    const p = panel(0);
+    const F0 = altFig([90, 540], 9, 16, 20), { A, B, C, D: Dd } = F0;
+    drawAlt(p, F0, .3);
+    const f1 = G(p, { o: 0 }); poly(f1, [A, Dd, C], { fill: FILL3, stroke: CT }); show(f1, m('cd', .2), .4);
+    const f2 = G(p, { o: 0 }); poly(f2, [C, Dd, B], { fill: FILL2, stroke: VY }); show(f2, m('cd', .2), .4);
+    slab(p, A, Dd, C, '9', m('ex', .3), { off: 60 }); slab(p, Dd, B, C, '16', m('ex', .3), { off: 60 });
+    show(lab(p, '12', Dd[0] + 24, (C[1] + Dd[1]) / 2 + 10, { size: 32, fill: CT, anchor: 'start' }), m('ex', 4.4), .4);
+    slab(p, A, C, B, '15', m('chk', .4), { fill: OK }); slab(p, C, B, A, '20', m('chk', .4), { fill: OK });
+    const x0 = 720;
+    mline(p, 'AD : CD = CD : DB', x0, 190, m('cd', .4), { fill: VY });
+    mline(p, 'CD² = AD × DB', x0, 255, m('cd', 6), { fill: OK, size: 40 });
+    mline(p, 'CD² = 9 × 16 = 144', x0, 335, m('ex', .4));
+    mline(p, 'CD = 12', x0, 400, m('ex', 4.4), { fill: OK });
+    mline(p, 'AC² = AD × AB = 9 × 25 = 225', x0, 485, m('ac', .4), { fill: VY, size: 34 });
+    mline(p, 'BC² = BD × AB = 16 × 25 = 400', x0, 545, m('ac', 3.4), { fill: VY, size: 34 });
+    mline(p, 'AC = 15，BC = 20', x0, 625, m('chk', .3), { fill: OK, size: 34 });
+    mline(p, '15² + 20² = 625 = 25²', x0, 685, m('chk', 3.5), { fill: OK, size: 34 });
+  }],
+
+  ['q1', '隨堂練習', () => {
+    const p = panel(0);
+    drawAlt(p, altFig([420, 520], 9, 16, 30), null);
+    word(p, '∠ACB = 90°，CD ⊥ AB', 1260, 260, { size: 32, fill: COL.dim, weight: 600, o: 1 });
+    lab(p, 'CD² = AD × DB', 1260, 340, { size: 34, fill: OK, o: 1 });
+    lab(p, 'AC² = AD × AB', 1260, 400, { size: 34, fill: VY, o: 1 });
+  }, { ask: done => quiz(BAND, [{
+    id: 'c-alt', prompt: ['∠ACB = 90°，CD ⊥ AB 於 D。（1）AD = 4，DB = 9，求 CD；（2）另一題 AC = 10，AB = 25，求 AD。'],
+    build: blanks([
+      { parts: ['(1) CD = ', { box: '6' }], why: 'CD² = AD × DB = 4 × 9 = 36，CD = 6。', hint: 'CD 的平方等於 AD 乘以 DB。',
+        fx: solWork([
+          { note: '△ADC ∼ △CDB', m: ['CD² = AD × DB'] },
+          ['CD² = 4 × 9 = 36'],
+          { m: ['CD = 6'], ok: true },
+        ], { col: 0, of: 2 }) },
+      { parts: ['(2) AD = ', { box: '4' }], why: 'AC² = AD × AB：100 = AD × 25，AD = 4。', hint: 'AC 的平方等於 AD 乘以 AB。',
+        fx: solWork([
+          { note: '△ADC ∼ △ACB', m: ['AC² = AD × AB'] },
+          ['10² = AD × 25'],
+          { m: ['AD = 4'], ok: true },
+        ], { col: 1, of: 2 }) },
+    ]),
+  }], done) }],
+
+  ['shadow', '利用影長測量', (m, D) => {
+    const p = panel(0);
+    const yb = 640, k = 45, P0 = [200, yb], T0 = [520, yb], Ph = [200, yb - 1.5 * k], Th = [520, yb - 9 * k], tipP = [200 + 2 * k, yb], tipT = [520 + 12 * k, yb];
+    ground(p, 60, 1100, yb);
+    const su = sunAt(p, 90, 110); show(su, .3, .5);
+    const tr = tree(p, 520, yb, 9 * k); show(tr, .4, .5);
+    const pe = person(p, 200, yb, 1.5 * k); show(pe, .5, .5);
+    const shd = G(p, { o: 0 });
+    seg(shd, P0, tipP, { stroke: '#6b6b6b', 'stroke-width': 9, 'stroke-opacity': .5 }); seg(shd, T0, tipT, { stroke: '#6b6b6b', 'stroke-width': 9, 'stroke-opacity': .5 });
+    show(shd, .8, .5);
+    const r1 = ray(p, vadd(tipP, vmul([-2, -1.5], 120)), tipP), r2 = ray(p, vadd(tipT, vmul([-2, -1.5], 260)), tipT);
+    show(r1, m('sun', .2), .5); show(r2, m('sun', .2), .5);
+    const t1 = G(p, { o: 0 }); poly(t1, [Ph, P0, tipP], { fill: FILL3, stroke: CT, 'fill-opacity': .7 }); show(t1, m('sun', 3), .5);
+    const t2 = G(p, { o: 0 }); poly(t2, [Th, T0, tipT], { fill: FILL2, stroke: VY, 'fill-opacity': .45 }); show(t2, m('sun', 3.6), .5);
+    rmarkAt(p, P0, Ph, tipP, m('aa', 3), 12); rmarkAt(p, T0, Th, tipT, m('aa', 3), 20);
+    arcs(p, tipP, Ph, P0, 1, m('aa', 1), 24); arcs(p, tipT, Th, T0, 1, m('aa', 1), 40);
+    show(word(p, '1.5 公尺', 150, yb - 30, { size: 24, fill: CT, weight: 700 }), m('calc', .5), .4);
+    show(word(p, '2 公尺', 245, yb + 40, { size: 24, fill: CT, weight: 700 }), m('calc', 2), .4);
+    show(word(p, '12 公尺', 790, yb + 44, { size: 28, fill: VY, weight: 700 }), m('calc', 4), .4);
+    show(lab(p, 'h', 490, 530, { size: 40, fill: VX }), m('calc', 6), .4);
+    const x0 = 1130;
+    wline(p, '陽光：平行光', x0, 200, m('sun', 0), { fill: SG });
+    wline(p, '夾角相等，又都是直角', x0, 260, m('aa', .8), { fill: AG, size: 28 });
+    wline(p, '兩個三角形相似（AA）', x0, 310, m('aa', 4), { fill: OK, size: 28 });
+    mline(p, '1.5 : 2 = h : 12', x0, 410, m('calc', 7));
+    mline(p, '2h = 18', x0, 475, m('calc', 9.5));
+    mline(p, 'h = 9', x0, 540, m('calc', 10.5), { fill: OK });
+    wline(p, '樹高 9 公尺', x0, 600, m('calc', 11), { fill: OK });
+  }],
+
+  ['q2', '隨堂練習', () => {
+    const p = panel(0);
+    const yb = 600, k = 50;
+    ground(p, 120, 1150, yb);
+    const st = G(p); seg(st, [260, yb], [260, yb - 1.2 * k], { stroke: CT, 'stroke-width': 6 });
+    seg(p, [260, yb], [260 + .8 * k, yb], { stroke: '#6b6b6b', 'stroke-width': 9, 'stroke-opacity': .5 });
+    seg(p, [620, yb], [620, yb - 9 * k], { stroke: VX, 'stroke-width': 6 });
+    mk('polygon', { points: pts([[620, yb - 9 * k], [700, yb - 8.6 * k], [620, yb - 8.2 * k]]), fill: '#e2574c' }, p);
+    seg(p, [620, yb], [620 + 6 * k, yb], { stroke: '#6b6b6b', 'stroke-width': 9, 'stroke-opacity': .5 });
+    put(ray(p, [260, yb - 1.2 * k], [260 + .8 * k, yb]), { o: 1 }); put(ray(p, [620, yb - 9 * k], [620 + 6 * k, yb]), { o: 1 });
+    word(p, '竹竿 1.2 公尺', 260, yb - 90, { size: 26, fill: CT, weight: 700, o: 1 });
+    word(p, '影長 0.8 公尺', 280, yb + 40, { size: 26, fill: CT, weight: 700, o: 1 });
+    word(p, '旗桿影長 6 公尺', 770, yb + 40, { size: 26, fill: VY, weight: 700, o: 1 });
+    lab(p, 'h', 590, 380, { size: 40, fill: VX, o: 1 });
+  }, { ask: done => quiz(BAND, [{
+    id: 'c-shadow', prompt: ['同一時刻，1.2 公尺的竹竿影長 0.8 公尺，旗桿的影長是 6 公尺。求旗桿的高度。'],
+    build: blanks([
+      { parts: ['旗桿高 = ', { box: '9' }, ' 公尺'], why: '1.2 : 0.8 = h : 6，0.8h = 7.2，h = 9。', hint: '竹竿高 : 竹竿影長 = 旗桿高 : 旗桿影長。',
+        fx: solWork([
+          { note: '高 : 影長，兩個三角形一樣', m: ['1.2 : 0.8 = h : 6'] },
+          ['0.8h = 1.2 × 6 = 7.2'],
+          { m: ['h = 9'], ok: true },
+        ]) },
+    ]),
+  }], done) }],
+
+  ['mirror', '利用鏡子測量', (m, D) => {
+    const p = panel(0);
+    const yb = 640, k = 60, xP = 220, xM = xP + 2 * k, xT = xM + 10 * k, E = [xP, yb - 1.6 * k], Mi = [xM, yb], Tt = [xT, yb - 8 * k];
+    ground(p, 80, 1060, yb);
+    const tr = tree(p, xT, yb, 8 * k); show(tr, .3, .5);
+    const pe = person(p, xP, yb, 1.6 * k); show(pe, .4, .5);
+    const mir = G(p, { o: 0 }); mk('rect', { x: xM - 30, y: yb - 6, width: 60, height: 10, rx: 3, fill: '#8fc3ee', stroke: VY, 'stroke-width': 2 }, mir); show(mir, .5, .4);
+    show(word(p, '鏡子', xM, yb + 44, { size: 26, fill: VY, weight: 700 }), m('set', .3), .4);
+    draw(seg(p, Tt, Mi, { stroke: SG, 'stroke-width': 3.5 }, { d: 0 }), m('set', 2.2), .8);
+    draw(seg(p, Mi, E, { stroke: SG, 'stroke-width': 3.5 }, { d: 0 }), m('set', 3), .5);
+    const t1 = G(p, { o: 0 }); poly(t1, [E, [xP, yb], Mi], { fill: FILL3, stroke: CT, 'fill-opacity': .7 }); show(t1, m('angle', 4), .5);
+    const t2 = G(p, { o: 0 }); poly(t2, [Tt, [xT, yb], Mi], { fill: FILL2, stroke: VY, 'fill-opacity': .45 }); show(t2, m('angle', 4.6), .5);
+    arcs(p, Mi, [xP, yb], E, 1, m('angle', 1), 30); arcs(p, Mi, [xT, yb], Tt, 1, m('angle', 1), 30);
+    rmarkAt(p, [xP, yb], E, Mi, m('angle', 6.5), 14); rmarkAt(p, [xT, yb], Tt, Mi, m('angle', 6.5), 20);
+    show(word(p, '1.6 公尺', xP - 64, yb - 40, { size: 24, fill: CT, weight: 700 }), m('calc', .3), .4);
+    show(word(p, '2 公尺', (xP + xM) / 2, yb + 82, { size: 24, fill: CT, weight: 700 }), m('calc', 2), .4);
+    show(word(p, '10 公尺', (xM + xT) / 2, yb + 44, { size: 28, fill: VY, weight: 700 }), m('calc', 3.6), .4);
+    show(lab(p, 'h', xT + 40, 420, { size: 40, fill: VX }), m('calc', 5.6), .4);
+    const x0 = 1110;
+    wline(p, '入射角 = 反射角', x0, 200, m('angle', .3), { fill: AG });
+    wline(p, '兩個直角三角形相似（AA）', x0, 260, m('angle', 7), { fill: OK, size: 28 });
+    mline(p, '1.6 : 2 = h : 10', x0, 370, m('calc', 6.4));
+    mline(p, '2h = 16', x0, 435, m('calc', 8.6));
+    mline(p, 'h = 8', x0, 500, m('calc', 9.6), { fill: OK });
+    wline(p, '樹高 8 公尺', x0, 560, m('calc', 10), { fill: OK });
+  }],
+
+  ['q3', '隨堂練習', () => {
+    const p = panel(0);
+    const yb = 600, k = 28, xP = 200, xM = xP + 2 * k, xB = xM + 16 * k, E = [xP, yb - 1.5 * k], Mi = [xM, yb];
+    ground(p, 120, 840, yb);
+    mk('rect', { x: xB, y: yb - 12 * k, width: 120, height: 12 * k, fill: '#e7e1f6', stroke: VX, 'stroke-width': 4 }, p);
+    const pe = person(p, xP, yb, 1.5 * k); put(pe, { o: 1 });
+    mk('rect', { x: xM - 20, y: yb - 5, width: 40, height: 8, rx: 3, fill: '#8fc3ee', stroke: VY, 'stroke-width': 2 }, p);
+    seg(p, [xB, yb - 12 * k], Mi, { stroke: SG, 'stroke-width': 3 }); seg(p, Mi, E, { stroke: SG, 'stroke-width': 3 });
+    word(p, '眼睛高 1.5 公尺', 220, yb - 80, { size: 24, fill: CT, weight: 700, o: 1 });
+    word(p, '2 公尺', (xP + xM) / 2, yb + 40, { size: 24, fill: CT, weight: 700, o: 1 });
+    word(p, '16 公尺', (xM + xB) / 2, yb + 40, { size: 26, fill: VY, weight: 700, o: 1 });
+    lab(p, 'h', xB + 150, 450, { size: 40, fill: VX, o: 1 });
+  }, { ask: done => quiz(BAND, [{
+    id: 'c-mirror', prompt: ['眼睛離地 1.5 公尺，人到鏡子 2 公尺，鏡子到大樓 16 公尺，從鏡子裡剛好看到樓頂。求大樓的高度。'],
+    build: blanks([
+      { parts: ['大樓高 = ', { box: '12' }, ' 公尺'], why: '1.5 : 2 = h : 16，2h = 24，h = 12。', hint: '眼睛高 : 人到鏡子 = 樓高 : 鏡子到大樓。',
+        fx: solWork([
+          { note: '入射角 = 反射角，兩個直角三角形相似', m: ['1.5 : 2 = h : 16'] },
+          ['2h = 1.5 × 16 = 24'],
+          { m: ['h = 12'], ok: true },
+        ]) },
+    ]),
+  }], done) }],
+
+  ['sight', '利用竿子測量', (m, D) => {
+    const p = panel(0);
+    const yb = 660, k = 60, xP = 180, xS = xP + 2 * k, xT = xP + 10 * k;
+    const E = [xP, yb - 1.5 * k], S0 = [xS, yb - 2.5 * k], Tt = [xT, yb - 6.5 * k], H1 = [xS, E[1]], H2 = [xT, E[1]];
+    ground(p, 80, 900, yb);
+    const tr = tree(p, xT, yb, 6.5 * k); show(tr, .3, .5);
+    const pe = person(p, xP, yb, 1.5 * k); show(pe, .4, .5);
+    draw(seg(p, [xS, yb], S0, { stroke: '#a0522d', 'stroke-width': 7 }, { d: 0 }), m('set', .5), .6);
+    show(word(p, '竿子', xS + 44, yb - 20, { size: 24, fill: '#a0522d', weight: 700 }), m('set', .8), .4);
+    draw(seg(p, E, vadd(Tt, [12, -6]), { stroke: SG, 'stroke-width': 3, 'stroke-dasharray': '10 8' }, { d: 0 }), m('set', 4.5), .8);
+    draw(seg(p, E, H2, { stroke: CT, 'stroke-width': 3, 'stroke-dasharray': '8 7' }, { d: 0 }), m('cut', .5), .8);
+    const t1 = G(p, { o: 0 }); poly(t1, [E, H1, S0], { fill: FILL3, stroke: CT }); show(t1, m('cut', 2), .4);
+    const t2 = G(p, { o: 0 }); poly(t2, [E, H2, Tt], { fill: FILL2, stroke: VY, 'fill-opacity': .45 }); show(t2, m('cut', 2.6), .4);
+    rmarkAt(p, H1, E, S0, m('cut', 3), 12); rmarkAt(p, H2, E, Tt, m('cut', 3), 16);
+    arcs(p, E, H2, Tt, 1, m('cut', 4.4), 40);
+    show(word(p, '1.5', xP - 40, yb - 40, { size: 24, fill: CT, weight: 700 }), m('calc', .3), .4);
+    show(word(p, '2.5', xS - 30, yb - 30, { size: 24, fill: '#a0522d', weight: 700 }), m('calc', 1.8), .4);
+    show(word(p, '1', xS + 22, E[1] - 18, { size: 26, fill: SG, weight: 700 }), m('calc', 3.6), .4);
+    show(word(p, '2 公尺', (xP + xS) / 2, yb + 40, { size: 24, fill: CT, weight: 700 }), m('calc', 6.4), .4);
+    show(word(p, '10 公尺', (xP + xT) / 2, yb + 84, { size: 26, fill: VY, weight: 700 }), m('calc', 7.6), .4);
+    show(lab(p, 'x', xT + 36, (Tt[1] + E[1]) / 2 + 10, { size: 38, fill: VX }), m('calc', 9), .4);
+    const x0 = 1010;
+    mline(p, '2.5 − 1.5 = 1', x0, 230, m('calc', 3.8));
+    mline(p, '1 : 2 = x : 10', x0, 310, m('calc', 9.4));
+    mline(p, 'x = 5', x0, 380, m('calc', 13.6), { fill: VX });
+    mline(p, 'h = 5 + 1.5 = 6.5', x0, 460, m('calc', 15.4), { fill: OK });
+    wline(p, '樹高 6.5 公尺', x0, 530, m('calc', 16.6), { fill: OK });
+  }],
+
+  ['width', '利用平行線測量距離', (m, D) => {
+    const p = panel(0);
+    const A = [330, 250], B = [810, 230], C = [560, 720], Mm = lerp(C, A, .4), N = lerp(C, B, .4);
+    const pond = G(p, { o: 0 }); mk('ellipse', { cx: 570, cy: 238, rx: 230, ry: 92, fill: SKY, stroke: '#8fc3ee', 'stroke-width': 3 }, pond); show(pond, .3, .5);
+    dotAt(p, A, .5, VX, 9); dotAt(p, B, .5, VX, 9);
+    show(lab(p, 'A', A[0] - 34, A[1] + 8, { size: 32 }), .5, .4); show(lab(p, 'B', B[0] + 34, B[1] + 8, { size: 32 }), .5, .4);
+    const ab = seg(p, A, B, { stroke: SG, 'stroke-width': 3.5, 'stroke-dasharray': '10 8' }, { o: 0 }); show(ab, 1, .4);
+    show(lab(p, '?', 570, 210, { size: 40, fill: SG }), 1.2, .4);
+    dotAt(p, C, m('set', .3), VX, 9); show(lab(p, 'C', C[0], C[1] + 42, { size: 32 }), m('set', .3), .4);
+    draw(seg(p, C, A, {}, { d: 0 }), m('set', .8), .6); draw(seg(p, C, B, {}, { d: 0 }), m('set', .8), .6);
+    show(lab(p, 'M', Mm[0] - 36, Mm[1] + 8, { size: 32 }), m('set', 4.6), .4); dotAt(p, Mm, m('set', 4.6), CT, 8);
+    draw(seg(p, Mm, N, { stroke: CT, 'stroke-width': 5 }, { d: 0 }), m('set', 8), .6);
+    show(lab(p, 'N', N[0] + 36, N[1] + 8, { size: 32 }), m('set', 9.4), .4); dotAt(p, N, m('set', 9.4), CT, 8);
+    slab(p, C, Mm, B, '12', m('set', 5), { fill: CT }); slab(p, Mm, A, B, '18', m('set', 2), { fill: VY });
+    show(lab(p, '10', (Mm[0] + N[0]) / 2, Mm[1] - 14, { size: 32, fill: CT }), m('set', 12), .4);
+    const t1 = G(p, { o: 0 }); poly(t1, [C, Mm, N], { fill: FILL3, stroke: CT }); show(t1, m('sim', .3), .4);
+    const x0 = 1000;
+    wline(p, 'CA = 30 公尺', x0, 180, m('set', 2.2), { fill: VY });
+    wline(p, 'CM = 12 公尺', x0, 230, m('set', 5.2), { fill: CT });
+    wline(p, 'MN = 10 公尺', x0, 280, m('set', 12.2), { fill: CT });
+    mline(p, 'MN // AB', x0, 360, m('sim', .3), { fill: CT });
+    mline(p, '△CMN ∼ △CAB', x0, 420, m('sim', 1.6), { fill: OK });
+    mline(p, 'CM : CA = MN : AB', x0, 500, m('calc', .3), { fill: VY });
+    mline(p, '12 : 30 = 10 : AB', x0, 560, m('calc', 3));
+    mline(p, '12 × AB = 300', x0, 620, m('calc', 5));
+    mline(p, 'AB = 25', x0, 680, m('calc', 6.2), { fill: OK });
+  }],
+
+  ['q4', '隨堂練習', () => {
+    const p = panel(0);
+    const A = [520, 170], B = [940, 150], C = [730, 600], Mm = lerp(C, A, 9 / 24), N = lerp(C, B, 9 / 24);
+    mk('ellipse', { cx: 730, cy: 160, rx: 200, ry: 75, fill: SKY, stroke: '#8fc3ee', 'stroke-width': 3 }, p);
+    seg(p, A, B, { stroke: SG, 'stroke-width': 3.5, 'stroke-dasharray': '10 8' });
+    seg(p, C, A); seg(p, C, B); seg(p, Mm, N, { stroke: CT, 'stroke-width': 5 });
+    [[A, 'A', -30, 8], [B, 'B', 30, 8], [C, 'C', 0, 40], [Mm, 'M', -32, 8], [N, 'N', 32, 8]].forEach(([q, s, dx, dy]) => { dotAt(p, q, null, VX, 7); lab(p, s, q[0] + dx, q[1] + dy, { size: 30, o: 1 }); });
+    slab(p, C, Mm, B, '9', null, { fill: CT }); slab(p, Mm, A, B, '15', null); lab(p, '6', (Mm[0] + N[0]) / 2, Mm[1] - 12, { size: 30, fill: CT, o: 1 });
+    lab(p, '?', 730, 135, { size: 36, fill: SG, o: 1 });
+    word(p, 'MN // AB（單位：公尺）', 1250, 260, { size: 30, fill: CT, weight: 700, o: 1 });
+  }, { ask: done => quiz(BAND, [{
+    id: 'c-width', prompt: ['MN // AB，CM = 9 公尺，MA = 15 公尺，MN = 6 公尺。求池塘兩邊 A、B 的距離。'],
+    build: blanks([
+      { parts: ['AB = ', { box: '16' }, ' 公尺'], why: 'CA = 9 + 15 = 24；△CMN ∼ △CAB，9 : 24 = 6 : AB，9 × AB = 144，AB = 16。', hint: 'CA = CM + MA；CM 對 CA、MN 對 AB。',
+        fx: solWork([
+          { note: 'CA = CM + MA', m: ['CA = 9 + 15 = 24'] },
+          { note: 'MN // AB，△CMN ∼ △CAB', m: ['9 : 24 = 6 : AB'] },
+          ['9 × AB = 144'],
+          { m: ['AB = 16'], ok: true },
+        ]) },
+    ]),
+  }], done) }],
+
+  ['map', '比例尺', (m, D) => {
+    const p = panel(0);
+    const mp = G(p, { o: 0 });
+    mk('rect', { x: 100, y: 130, width: 640, height: 500, rx: 12, fill: '#eef5e6', stroke: '#9bb58a', 'stroke-width': 3 }, mp);
+    path(mp, 'M100 380C260 330 420 430 740 360', { stroke: '#e8d6a8', 'stroke-width': 18 });
+    path(mp, 'M330 130C360 300 300 470 360 630', { stroke: '#e8d6a8', 'stroke-width': 14 });
+    mk('ellipse', { cx: 600, cy: 230, rx: 80, ry: 46, fill: SKY }, mp);
+    show(mp, .3, .5);
+    const S1 = [220, 520], S2 = [520, 520];
+    dotAt(p, S1, .6, VX, 11); dotAt(p, S2, .6, VX, 11);
+    show(word(p, '學校', S1[0], S1[1] + 46, { size: 28, weight: 700 }), .7, .4); show(word(p, '車站', S2[0], S2[1] + 46, { size: 28, weight: 700 }), .7, .4);
+    show(word(p, '比例尺 1 : 50' + NB + '000', 420, 180, { size: 30, fill: VY, weight: 700 }), m('ratio', .3), .4);
+    const bar = G(p, { o: 0 });
+    seg(bar, [140, 600], [240, 600], { stroke: COL.chalk, 'stroke-width': 4 }); seg(bar, [140, 588], [140, 612], { stroke: COL.chalk, 'stroke-width': 3 }); seg(bar, [240, 588], [240, 612], { stroke: COL.chalk, 'stroke-width': 3 });
+    word(bar, '1 公分', 190, 585, { size: 20, o: 1 }); word(bar, '500 公尺', 300, 607, { size: 20, o: 1, anchor: 'start' });
+    show(bar, m('ratio', 4), .4);
+    draw(seg(p, S1, S2, { stroke: SG, 'stroke-width': 5 }, { d: 0 }), m('calc', .3), .6);
+    show(word(p, '3 公分', 370, 500, { size: 28, fill: SG, weight: 700 }), m('calc', .8), .4);
+    const x0 = 830;
+    mline(p, '圖上距離 : 實際距離 = 1 : 50' + NB + '000', x0, 200, m('ratio', .6), { size: 32, fill: VY });
+    wline(p, '圖上 1 公分 → 實際 50' + NB + '000 公分 = 500 公尺', x0, 265, m('ratio', 4.4), { size: 28 });
+    mline(p, '3 × 50' + NB + '000 = 150' + NB + '000', x0, 360, m('calc', 4), { size: 36 });
+    wline(p, '150' + NB + '000 公分 = 1.5 公里', x0, 425, m('calc', 7), { fill: OK });
+    wline(p, '圖上距離 = 實際距離 ÷ 50' + NB + '000', x0, 520, m('back', .3), { fill: SG });
+    wline(p, '單位先換成一樣（公分）', x0, 575, m('back', 2.6), { size: 26, fill: COL.dim });
+  }],
+
+  ['q5', '隨堂練習', () => {
+    const p = panel(0);
+    mk('rect', { x: 560, y: 120, width: 480, height: 380, rx: 12, fill: '#eef5e6', stroke: '#9bb58a', 'stroke-width': 3 }, p);
+    path(p, 'M560 330C700 280 860 360 1040 300', { stroke: '#e8d6a8', 'stroke-width': 16 });
+    word(p, '比例尺 1 : 20' + NB + '000', 800, 190, { size: 34, fill: VY, weight: 700, o: 1 });
+  }, { ask: done => quiz(BAND, [{
+    id: 'c-map', prompt: ['一張地圖的比例尺是 1 : 20' + NB + '000。'],
+    build: blanks([
+      { parts: ['圖上 6 公分，實際是 ', { box: '1200' }, ' 公尺'], why: '6 × 20 000 = 120 000（公分）= 1200 公尺。', hint: '先算實際幾公分，再除以 100 換成公尺。',
+        fx: solWork([
+          { note: '圖上距離 × 20 000 = 實際距離（公分）', m: ['6 × 20' + NB + '000 = 120' + NB + '000'] },
+          { note: '100 公分 = 1 公尺', m: ['120' + NB + '000 ÷ 100 = 1200'], ok: true },
+        ], { col: 0, of: 2 }) },
+      { parts: ['實際 3 公里，圖上是 ', { box: '15' }, ' 公分'], why: '3 公里 = 300 000 公分，300 000 ÷ 20 000 = 15（公分）。', hint: '先把 3 公里換成公分。',
+        fx: solWork([
+          { note: '3 公里 = 300 000 公分', m: ['300' + NB + '000 ÷ 20' + NB + '000 = 15'], ok: true },
+        ], { col: 1, of: 2 }) },
+    ]),
+  }], done) }],
+
+  ['wrap', '重點整理', (m) => {
+    const p = panel(0);
+    const items = [
+      ['直角三角形斜邊上的高：三個直角三角形都相似', 'w1', 'CD² = AD × DB，AC² = AD × AB', CT],
+      ['影長、鏡子、竿子、平行線都能測量', 'w2', '先找出相似三角形，再列比例式', VX],
+      ['比例尺 = 圖上距離 : 實際距離', 'w3', '單位先換成一樣再計算', VY],
+    ];
+    items.forEach(([str, mark, ex, color], i) => {
+      const g = G(p, { x: -16, y: 190 + i * 210, o: 0 });
+      mk('circle', { cx: 130, cy: -12, r: 26, fill: color }, g);
+      T(g, String(i + 1), { x: 130, y: -1, size: 30, fill: '#fff', weight: 700, anchor: 'middle' });
+      T(g, str, { x: 180, size: 34, weight: 600 });
+      T(g, ex, { x: 180, y: 70, size: 32, fill: color, weight: 700 });
+      tw(g, { o: 1, x: 0 }, m(mark), .6);
+    });
+  }],
+
+  ['final1', '本節練習', () => { panel(0); }, { ask: done => quiz(SCREEN, [{
+    id: 'p-alt', prompt: ['直角三角形 ABC 中，∠ACB = 90°，CD ⊥ AB 於 D。AD = 18，BD = 32。'],
+    build: blanks([
+      { parts: ['CD = ', { box: '24' }], why: 'CD² = AD × DB = 18 × 32 = 576，CD = 24。', hint: 'CD 的平方等於 AD 乘以 DB。',
+        fx: solWork([
+          { note: '△ADC ∼ △CDB', m: ['CD² = AD × DB'] },
+          ['CD² = 18 × 32 = 576'],
+          { m: ['CD = 24'], ok: true },
+        ], { col: 0, of: 2 }) },
+      { parts: ['AC = ', { box: '30' }], why: 'AB = 50，AC² = AD × AB = 18 × 50 = 900，AC = 30。', hint: 'AC 的平方等於 AD 乘以 AB。',
+        fx: solWork([
+          { note: 'AB = AD + DB', m: ['AB = 18 + 32 = 50'] },
+          { note: '△ADC ∼ △ACB', m: ['AC² = 18 × 50 = 900'] },
+          { m: ['AC = 30'], ok: true },
+        ], { col: 1, of: 2 }) },
+    ]),
+  }], done, '本節練習 · 第 1 組，共 3 組') }],
+
+  ['final2', '本節練習', () => { panel(0); }, { ask: done => quiz(SCREEN, [{
+    id: 'p-height', prompt: ['（1）同一時刻，2 公尺的竹竿影長 1.5 公尺，大樓的影長是 30 公尺。（2）眼睛離地 1.6 公尺，人到鏡子 2.4 公尺，鏡子到電塔 18 公尺，從鏡子裡剛好看到塔頂。'],
+    build: blanks([
+      { parts: ['(1) 大樓高 = ', { box: '40' }, ' 公尺'], why: '2 : 1.5 = h : 30，1.5h = 60，h = 40。', hint: '竹竿高 : 竹竿影長 = 大樓高 : 大樓影長。',
+        fx: solWork([
+          { note: '陽光平行，兩個直角三角形相似', m: ['2 : 1.5 = h : 30'] },
+          ['1.5h = 60'],
+          { m: ['h = 40'], ok: true },
+        ], { col: 0, of: 2 }) },
+      { parts: ['(2) 電塔高 = ', { box: '12' }, ' 公尺'], why: '1.6 : 2.4 = h : 18，2.4h = 28.8，h = 12。', hint: '眼睛高 : 人到鏡子 = 塔高 : 鏡子到電塔。',
+        fx: solWork([
+          { note: '入射角 = 反射角', m: ['1.6 : 2.4 = h : 18'] },
+          ['2.4h = 28.8'],
+          { m: ['h = 12'], ok: true },
+        ], { col: 1, of: 2 }) },
+    ]),
+  }], done, '本節練習 · 第 2 組，共 3 組') }],
+
+  ['final3', '本節練習', () => { panel(0); }, { ask: done => quiz(SCREEN, [{
+    id: 'p-map', prompt: ['一張地圖的比例尺是 1 : 25' + NB + '000。'],
+    build: blanks([
+      { parts: ['圖上 8 公分，實際是 ', { box: '2000' }, ' 公尺'], why: '8 × 25 000 = 200 000（公分）= 2000 公尺。', hint: '先算實際幾公分，再換成公尺。',
+        fx: solWork([
+          { note: '圖上 × 25 000 = 實際（公分）', m: ['8 × 25' + NB + '000 = 200' + NB + '000'] },
+          { note: '100 公分 = 1 公尺', m: ['200' + NB + '000 ÷ 100 = 2000'], ok: true },
+        ], { col: 0, of: 2 }) },
+      { parts: ['實際 3.5 公里，圖上是 ', { box: '14' }, ' 公分'], why: '3.5 公里 = 350 000 公分，350 000 ÷ 25 000 = 14（公分）。', hint: '先把 3.5 公里換成公分。',
+        fx: solWork([
+          { note: '3.5 公里 = 350 000 公分', m: ['350' + NB + '000 ÷ 25' + NB + '000 = 14'], ok: true },
+        ], { col: 1, of: 2 }) },
+    ]),
+  }], done, '本節練習 · 第 3 組，共 3 組') }],
+
+  ['finish', '完成', () => { panel(0); }, { ask: finishCard }],
+].map(([id, title, run, extra]) => ({ id, title, run, ...extra }));
+
+boot();
+</script>
+</body>
+</html>

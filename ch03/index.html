@@ -1,0 +1,604 @@
+<!doctype html>
+<html lang="zh-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>1-3 縮放與相似 — 國中數學九上</title>
+<link rel="stylesheet" href="../lib/engine.css">
+<link rel="expect" href="#bar" blocking="render"><!-- hold the first frame until the player exists, so the page transition can run -->
+<style>
+/* figures inside quiz cards */
+.card .prompt figure { margin: 6px 0 0; }
+.card .prompt figure svg { display: block; }
+</style>
+</head>
+<body>
+<script src="../lib/engine.js"></script>
+<script src="../solve.js?v=20261211c"></script>
+<script src="../meis.js?v=20261211a"></script>
+<link rel="stylesheet" href="../practice.css?v=20261211a">
+<script src="audio/zh-TW/timings.js"></script>
+<script>
+'use strict';
+// 1-3 縮放與相似. Beat table and decisions: books/math9a/chapters/ch03.md.
+window.MEIS_BEATS = {};
+const CHAPTER = { number: 3, title: '1-3 縮放與相似', minutes: 10, language: 'zh-TW', next: '../ch04/' };
+Object.assign(TRANSLATIONS.zh, { chapterNumber: '九年級上學期 · 第 1 章', chapterComplete: '1-3 完成' });
+
+const VX = '#6b46c1';    // the original figure
+const VY = '#1f6fc5';    // ratios, corresponding sides, the scaled figure
+const CT = '#137a73';    // the centre of scaling, a shrunk copy, the moved copy
+const AG = '#c0397a';    // angles
+const SG = COL.task;     // questions, things to notice
+const OK = '#2f8a4a';    // similar, holds
+const NO = '#d14b2b';    // does not hold
+const FILL = '#e6dff8', FILL2 = '#dbe8f8', FILL3 = '#d6eeea';
+
+/* ---------- vectors and triangles ---------- */
+const D2R = Math.PI / 180;
+const vadd = (a, b) => [a[0] + b[0], a[1] + b[1]], vsub = (a, b) => [a[0] - b[0], a[1] - b[1]], vmul = (a, k) => [a[0] * k, a[1] * k];
+const vlen = a => Math.hypot(a[0], a[1]), unit = a => vmul(a, 1 / vlen(a));
+const lerp = (a, b, k) => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k];
+const cen = Q => [Q.reduce((s, q) => s + q[0], 0) / Q.length, Q.reduce((s, q) => s + q[1], 0) / Q.length];
+const polar = (o, deg, r) => [o[0] + r * Math.cos(deg * D2R), o[1] + r * Math.sin(deg * D2R)];   // screen angles: + is clockwise
+// [A, B, C]: base BC of length bc along +x from B = (0, 0), angle angB at B and angC at C, A above the base
+function tri3(bc, angB, angC) {
+  const ab = bc * Math.sin(angC * D2R) / Math.sin((angB + angC) * D2R);
+  return [polar([0, 0], -angB, ab), [0, 0], [bc, 0]];
+}
+// [A, B, C] from the sides a = BC, b = CA, c = AB
+function triS(a, b, c) { const x = (a * a + c * c - b * b) / (2 * a); return [[x, -Math.sqrt(c * c - x * x)], [0, 0], [a, 0]]; }
+const centered = Q => { const c = cen(Q); return Q.map(q => vsub(q, c)); };
+const place = (L, x, y, k = 1) => L.map(([u, v]) => [x + u * k, y + v * k]);
+const scaleFrom = (O, Q, k) => Q.map(q => lerp(O, q, k));
+
+/* ---------- drawing helpers (t0 = null: drawn at once, for question pictures) ---------- */
+const vis = (e, t0, d = .4) => { if (t0 == null) put(e, { o: 1 }); else show(e, t0, d); return e; };
+const word = (p, str, x, y, { size = 34, fill = COL.chalk, anchor = 'middle', weight = 500, o = 0 } = {}) =>
+  T(p, str, { x, y, size, fill, anchor, weight, o });
+const lab = (p, s, x, y, { size = 36, fill = COL.chalk, anchor = 'middle', o = 0 } = {}) => M(p, Array.isArray(s) ? s : [s], { x, y, size, fill, anchor, o });
+const pill = (p, str, x, y, color, { size = 32, w } = {}) => {
+  const g = G(p, { o: 0 }), ww = w || str.length * size * .62 + 70;
+  mk('rect', { x: x - ww / 2, y: y - size * .95, width: ww, height: size * 1.6, rx: size * .8, fill: color }, g);
+  T(g, str, { x, y: y + size * .05, size, weight: 700, fill: '#fff', anchor: 'middle' });
+  return g;
+};
+const pts = a => a.map(q => q.join(',')).join(' ');
+const poly = (p, a, attrs = {}) => mk('polygon', { points: pts(a), fill: FILL, stroke: VX, 'stroke-width': 4, 'stroke-linejoin': 'round', ...attrs }, p);
+const seg = (p, a, b, attrs = {}, o = {}) => path(p, `M${a[0]} ${a[1]}L${b[0]} ${b[1]}`, { stroke: VX, 'stroke-width': 4, ...attrs }, o);
+const dotAt = (p, q, t0, col = VX, r = 8) => { const g = G(p, { x: q[0], y: q[1], o: 0, s: t0 == null ? 1 : .4 }); mk('circle', { cx: 0, cy: 0, r, fill: col }, g); if (t0 == null) put(g, { o: 1 }); else pop(g, t0); return g; };
+function rmark(p, c, u, v, t0, k = 22, col = OK) {
+  const a = vadd(c, vmul(u, k)), b = vadd(a, vmul(v, k)), d = vadd(c, vmul(v, k));
+  return vis(path(p, `M${a[0]} ${a[1]}L${b[0]} ${b[1]}L${d[0]} ${d[1]}`, { stroke: col, 'stroke-width': 3.5 }, { o: 0 }), t0);
+}
+const rmarkAt = (p, c, a, b, t0, k = 22) => rmark(p, c, unit(vsub(a, c)), unit(vsub(b, c)), t0, k);
+// n small ticks across the middle of segment ab (equal lengths)
+function ticks(p, a, b, n, t0, col = VY) {
+  const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2, L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  const ux = (b[0] - a[0]) / L, uy = (b[1] - a[1]) / L, g = G(p, { o: 0 });
+  for (let i = 0; i < n; i++) {
+    const o = (i - (n - 1) / 2) * 10, cx = mx + ux * o, cy = my + uy * o;
+    seg(g, [cx - uy * 13, cy + ux * 13], [cx + uy * 13, cy - ux * 13], { stroke: col, 'stroke-width': 3.5 });
+  }
+  return vis(g, t0);
+}
+// n concentric arcs at vertex v between the rays to a and b (equal angles)
+function arcs(p, v, a, b, n, t0, r = 30, col = AG) {
+  const ang = q => Math.atan2(q[1] - v[1], q[0] - v[0]);
+  let s = ang(a), d = ang(b) - s;
+  while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI;
+  const g = G(p, { o: 0 });
+  for (let i = 0; i < n; i++) {
+    const rr = r + i * 7, at = t => [v[0] + rr * Math.cos(t), v[1] + rr * Math.sin(t)], A = at(s), B = at(s + d);
+    path(g, `M${A[0]} ${A[1]}A${rr} ${rr} 0 0 ${d > 0 ? 1 : 0} ${B[0]} ${B[1]}`, { stroke: col, 'stroke-width': 3.5 });
+  }
+  return vis(g, t0);
+}
+// arcs at every vertex of a triangle: 1, 2, 3 arcs at Q[0], Q[1], Q[2]
+const triArcs = (p, Q, t0, r = 28) => [0, 1, 2].map(i => { const nb = [[1, 2], [2, 0], [0, 1]][i]; return arcs(p, Q[i], Q[nb[0]], Q[nb[1]], i + 1, t0, r); });
+// labels at the vertices of Q, pushed out from its centre
+function vlabs(p, Q, names, t0, { off = 32, size = 36, fill = COL.chalk } = {}) {
+  const c = cen(Q);
+  return Q.map((q, i) => {
+    if (!names[i]) return null;
+    const d = unit(vsub(q, c));
+    return vis(lab(p, names[i], q[0] + d[0] * off, q[1] + d[1] * off + size * .33, { size, fill }), t0);
+  });
+}
+// a label beside side ab, on the side away from c
+function slab(p, a, b, c, str, t0, { off = 28, size = 32, fill = VY } = {}) {
+  const m = vmul(vadd(a, b), .5), u = unit(vsub(b, a));
+  let nrm = [-u[1], u[0]];
+  if ((m[0] - c[0]) * nrm[0] + (m[1] - c[1]) * nrm[1] < 0) nrm = vmul(nrm, -1);
+  return vis(lab(p, str, m[0] + nrm[0] * off, m[1] + nrm[1] * off + size * .33, { size, fill }), t0);
+}
+// a label inside the angle at v (between the rays to a and b)
+function alab(p, v, a, b, str, t0, { d = 66, size = 26, fill = AG } = {}) {
+  const u = unit(vadd(unit(vsub(a, v)), unit(vsub(b, v))));
+  return vis(lab(p, str, v[0] + u[0] * d, v[1] + u[1] * d + size * .33, { size, fill }), t0);
+}
+// a small picture for a quiz prompt
+function fig(w, hgt, drawIt) {
+  const svg = mk('svg', { width: w, height: hgt, viewBox: `0 0 ${w} ${hgt}`, 'aria-hidden': 'true' });
+  drawIt(svg);
+  const f = document.createElement('figure'); f.append(svg); return f;
+}
+// card text: every a/b in the string becomes a stacked fraction (the book never shows a slash fraction)
+const rt = str => str.split(/(−?\d+\/\d+)/).filter(Boolean).map(t => {
+  const f = t.match(/^(−?)(\d+)\/(\d+)$/);
+  return f ? $m(...(f[1] ? ['−'] : []), F(+f[2], +f[3])) : t;
+});
+// a triangle cut into n × n copies of the small triangle (lines through points that divide the sides into n parts)
+function lattice(p, Q, n, t0, step = .25) {
+  const [A, B, C] = Q, P2 = (i, j) => vadd(B, vadd(vmul(vsub(A, B), j / n), vmul(vsub(C, B), i / n)));
+  const g = G(p, { o: 0 });
+  let k = 0;
+  for (let j = 0; j < n; j++) for (let i = 0; i + j < n; i++) {
+    const up = [P2(i, j + 1), P2(i, j), P2(i + 1, j)];
+    const e = poly(g, up, { fill: k % 2 ? FILL2 : '#cfe0f5', stroke: VY, 'stroke-width': 2.5 }); put(e, { o: 0 }); if (t0 != null) show(e, t0 + k * step, .3); else put(e, { o: 1 }); k++;
+    if (i + j + 1 < n) {
+      const dn = [P2(i, j + 1), P2(i + 1, j), P2(i + 1, j + 1)];
+      const f = poly(g, dn, { fill: k % 2 ? FILL2 : '#cfe0f5', stroke: VY, 'stroke-width': 2.5 }); put(f, { o: 0 }); if (t0 != null) show(f, t0 + k * step, .3); else put(f, { o: 1 }); k++;
+    }
+  }
+  return vis(g, t0 == null ? null : t0);
+}
+
+// a quadrilateral ABCD (A top left, B bottom left, C bottom right, D top right), AB = 4 u, BC = 6 u
+const QUAD = u => { const B = [0, 0], A = polar(B, -100, 4 * u), C = [6 * u, 0], Dq = [5 * u, -3.6 * u]; return centered([A, B, C, Dq]); };
+// right triangle ABC: AB = 3 u up from B, BC = 4 u to the right, right angle at B
+const RT345 = (B, u) => [[B[0], B[1] - 3 * u], B, [B[0] + 4 * u, B[1]]];
+
+/* ---------- beats: [id, title, run(m, D), { ask }?] ---------- */
+const BEATS = [
+  ['intro', '1-3 縮放與相似', (m, D) => {
+    const g = G(scene, { o: 0, y: 24 });
+    word(g, '九年級上學期 · 第 1 章', 800, 130, { size: 30, fill: COL.dim, o: 1 });
+    word(g, '1-3 縮放與相似', 800, 225, { size: 76, weight: 600, o: 1 });
+    tw(g, { o: 1, y: 0 }, .2, 1.1, out);
+    const O = [170, 620], Q = [[310, 560], [290, 670], [380, 620]], Q2 = scaleFrom(O, Q, 2.5);
+    const pic = G(scene, { o: 0 });
+    dotAt(pic, O, null, CT, 10); lab(pic, 'O', O[0] - 30, O[1] + 12, { o: 1, fill: CT });
+    poly(pic, Q);
+    show(pic, 1, .5);
+    const rays = G(scene, { o: 0 });
+    Q2.forEach(q => seg(rays, O, q, { stroke: SG, 'stroke-width': 2.5, 'stroke-dasharray': '8 8' }));
+    show(rays, m('pic', .3), .5);
+    const big = G(scene, { o: 0 }); poly(big, Q2, { fill: FILL2, stroke: VY });
+    show(big, m('pic', 1.2), .6);
+    const same = word(scene, '大小不同，形狀相同', 560, 830, { size: 32, fill: SG, weight: 700 });
+    show(same, m('pic', 3.2), .4);
+    const els = [g, pic, rays, big, same];
+    [['圖形的縮放', 0, CT], ['相似多邊形', 2.2, VX], ['相似三角形的判別', 4.4, OK], ['周長比與面積比', 6.8, VY]].forEach(([s, d, c], i) => {
+      const e = pill(scene, s, 1130, 380 + i * 100, c, { w: 340 }); show(e, m('topic', d), .5); els.push(e); });
+    els.forEach(x => hide(x, D - .7, .6));
+  }],
+
+  ['scale', '圖形的縮放', (m, D) => {
+    const p = panel(0);
+    const O = [140, 600], Q = [[360, 430], [330, 660], [470, 620]], Q2 = scaleFrom(O, Q, 2), Qh = scaleFrom(O, Q, .5);
+    dotAt(p, O, .3, CT, 10); show(lab(p, 'O', O[0] - 28, O[1] + 12, { fill: CT }), .3, .4);
+    const tri = G(p, { o: 0 }); poly(tri, Q); show(tri, .5, .5);
+    vlabs(p, Q, ['A', 'B', 'C'], .6, { off: 28, size: 32, fill: VX });
+    show(word(p, '縮放中心', O[0] + 10, O[1] + 70, { size: 28, fill: CT, weight: 700 }), .8, .4);
+    Q.forEach((q, i) => draw(seg(p, O, scaleFrom(O, [q], 2.25)[0], { stroke: SG, 'stroke-width': 2.5, 'stroke-dasharray': '8 8' }, { d: 0 }), m('ray', .2 + i * .5), .7));
+    ['A′', 'B′', 'C′'].forEach((s, i) => {
+      dotAt(p, Q2[i], m('pts', .3 + i * 1.6), VY, 9);
+      const off = [[-8, -26], [-20, 52], [36, 10]][i];
+      show(lab(p, s, Q2[i][0] + off[0], Q2[i][1] + off[1], { size: 32, fill: VY }), m('pts', .4 + i * 1.6), .4);
+    });
+    const big = G(p, { o: 0 }); poly(big, Q2, { fill: FILL2, stroke: VY, 'fill-opacity': .7 });
+    show(big, m('tri', .2), .6);
+    const half = G(p, { o: 0 }); poly(half, Qh, { fill: FILL3, stroke: CT, 'stroke-dasharray': '7 6' });
+    show(half, m('small', .3), .5);
+    const x0 = 1000;
+    show(word(p, '以 O 為中心縮放 2 倍', x0, 220, { size: 32, fill: CT, weight: 700, anchor: 'start' }), m('pts', 0), .4);
+    ['OA′ = 2 × OA', 'OB′ = 2 × OB', 'OC′ = 2 × OC'].forEach((s, i) => show(lab(p, s, x0, 300 + i * 66, { size: 38, fill: VY, anchor: 'start' }), m('pts', .4 + i * 1.6), .4));
+    show(lab(p, '△A′B′C′', x0, 530, { size: 38, fill: VY, anchor: 'start' }), m('tri', .5), .4);
+    show(word(p, '是 △ABC 的 2 倍縮放圖形', x0 + 165, 528, { size: 30, weight: 600, anchor: 'start' }), m('tri', .7), .4);
+    const hg = G(p, { o: 0 });
+    word(hg, '縮放', x0, 628, { size: 30, fill: CT, weight: 700, anchor: 'start', o: 1 });
+    lab(hg, [F(1, 2)], x0 + 85, 640, { size: 38, fill: CT, o: 1 });
+    word(hg, '倍：縮小成一半', x0 + 112, 628, { size: 30, fill: CT, weight: 700, anchor: 'start', o: 1 });
+    show(hg, m('small', .6), .4);
+  }],
+
+  ['prop', '縮放的性質', (m, D) => {
+    const p = panel(0);
+    const L = centered(triS(6, 5, 4)), Q1 = place(L, 260, 400, 30), Q2 = place(L, 760, 380, 60);
+    const g1 = G(p, { o: 0 }); poly(g1, Q1); vlabs(g1, Q1, ['A', 'B', 'C'], null, { size: 32, fill: VX }); show(g1, .3, .5);
+    const g2 = G(p, { o: 0 }); poly(g2, Q2, { fill: FILL2, stroke: VY }); vlabs(g2, Q2, ['A′', 'B′', 'C′'], null, { size: 32, fill: VY }); show(g2, .5, .5);
+    const sides = [[0, 1, '4', '8'], [1, 2, '6', '12'], [2, 0, '5', '10']];
+    sides.forEach(([i, j, a, b], k) => {
+      slab(p, Q1[i], Q1[j], cen(Q1), a, m('side', .3 + k * 1.6));
+      slab(p, Q2[i], Q2[j], cen(Q2), b, m('side', .5 + k * 1.6));
+    });
+    const x0 = 1080;
+    ['A′B′ : AB = 8 : 4 = 2 : 1', 'B′C′ : BC = 12 : 6 = 2 : 1', 'C′A′ : CA = 10 : 5 = 2 : 1'].forEach((s, k) =>
+      show(lab(p, s, x0, 200 + k * 64, { size: 34, fill: VY, anchor: 'start' }), m('side', .6 + k * 1.6), .4));
+    show(word(p, '對應邊成比例', x0, 410, { size: 32, fill: VY, weight: 700, anchor: 'start' }), m('side', 6.4), .4);
+    triArcs(p, Q1, m('ang', .3)); triArcs(p, Q2, m('ang', .8), 34);
+    show(lab(p, '∠A = ∠A′，∠B = ∠B′', x0, 500, { size: 32, fill: AG, anchor: 'start' }), m('ang', 1.2), .4);
+    show(lab(p, '∠C = ∠C′', x0, 560, { size: 32, fill: AG, anchor: 'start' }), m('ang', 1.2), .4);
+    show(word(p, '對應角相等', x0, 625, { size: 32, fill: AG, weight: 700, anchor: 'start' }), m('ang', 2.4), .4);
+    show(pill(p, '大小改變，形狀不變', 520, 690, SG, { w: 380 }), m('sum', .3), .5);
+  }],
+
+  ['q1', '隨堂練習', () => {
+    const p = panel(0);
+    const c = [560, 320], R0 = 150, V = [0, 1, 2, 3, 4].map(i => polar(c, -90 + 72 * i, R0));
+    poly(p, V);
+    slab(p, V[2], V[3], c, '4 公分', null, { size: 30 });
+    word(p, '正五邊形', 560, 340, { size: 30, fill: VX, weight: 700, o: 1 });
+    word(p, '縮放 3 倍', 1000, 330, { size: 40, fill: VY, weight: 700, o: 1 });
+  }, { ask: done => quiz(BAND, [{
+    id: 'c-scale', prompt: ['把邊長 4 公分的正五邊形縮放 3 倍，得到新的正五邊形。'],
+    build: blanks([
+      { parts: ['邊長 = ', { box: '12' }, ' 公分'], why: '對應邊成比例：邊長變成 3 倍，4 × 3 = 12（公分）。', hint: '縮放 3 倍，每一條邊都變成幾倍？',
+        fx: solWork([
+          { note: '縮放 3 倍，邊長變成 3 倍', m: ['4 × 3 = 12'], ok: true },
+        ], { col: 0, of: 2 }) },
+      { parts: ['每個內角 = ', { box: '108' }, '°'], why: '對應角相等：正五邊形每個內角 (5 − 2) × 180° ÷ 5 = 108°，縮放後不變。', hint: '縮放後角度會改變嗎？先算正五邊形的一個內角。',
+        fx: solWork([
+          { note: '正五邊形內角和', m: ['(5 − 2) × 180° = 540°'] },
+          { note: '每個內角；縮放後不變', m: ['540° ÷ 5 = 108°'], ok: true },
+        ], { col: 1, of: 2 }) },
+    ]),
+  }], done) }],
+
+  ['similar', '相似多邊形', (m, D) => {
+    const p = panel(0);
+    const Q1 = place(QUAD(1), 300, 360, 32), Q2 = place(QUAD(1), 820, 360, 48);
+    const g1 = G(p, { o: 0 }); poly(g1, Q1); vlabs(g1, Q1, ['A', 'B', 'C', 'D'], null, { size: 32, fill: VX }); show(g1, .3, .5);
+    const g2 = G(p, { o: 0 }); poly(g2, Q2, { fill: FILL2, stroke: VY }); vlabs(g2, Q2, ['P', 'Q', 'R', 'S'], null, { size: 32, fill: VY }); show(g2, .6, .5);
+    [0, 1, 2, 3].forEach(i => {
+      const a = Q1[(i + 3) % 4], b = Q1[(i + 1) % 4], a2 = Q2[(i + 3) % 4], b2 = Q2[(i + 1) % 4];
+      arcs(p, Q1[i], a, b, i + 1, .9, 24); arcs(p, Q2[i], a2, b2, i + 1, .9, 28);
+    });
+    show(lab(p, 'AB : PQ = BC : QR = CD : RS = DA : SP = 2 : 3', 640, 600, { size: 34, fill: VY }), 1.2, .5);
+    show(lab(p, '∠A = ∠P，∠B = ∠Q，∠C = ∠R，∠D = ∠S', 640, 660, { size: 32, fill: AG }), 1.6, .5);
+    show(lab(p, '四邊形 ABCD ∼ 四邊形 PQRS', 1250, 230, { size: 34, fill: OK }), m('sym', .3), .5);
+    show(word(p, '∼ 讀作「相似於」', 1250, 300, { size: 30, fill: COL.dim, weight: 600 }), m('sym', 1.4), .4);
+    show(word(p, '對應頂點寫在相同位置', 1250, 380, { size: 30, fill: SG, weight: 700 }), m('order', .3), .4);
+    show(word(p, '全等：對應邊比 1 : 1', 1250, 470, { size: 30, weight: 600 }), m('cong', .3), .4);
+    show(word(p, '全等是相似的一種', 1250, 525, { size: 30, fill: OK, weight: 700 }), m('cong', 2), .4);
+  }],
+
+  ['both', '兩個條件都要成立', (m, D) => {
+    const p = panel(0);
+    const sq = (cx, cy, s) => [[cx - s / 2, cy - s / 2], [cx - s / 2, cy + s / 2], [cx + s / 2, cy + s / 2], [cx + s / 2, cy - s / 2]];
+    const allR = (Q, t0) => Q.forEach((q, i) => rmarkAt(p, q, Q[(i + 3) % 4], Q[(i + 1) % 4], t0, 18));
+    // row 1: a square and a rectangle
+    const S1 = sq(230, 280, 160), R1 = [[420, 200], [420, 360], [700, 360], [700, 200]];
+    const r1 = G(p, { o: 0 }); poly(r1, S1); poly(r1, R1, { fill: FILL2, stroke: VY }); show(r1, m('rect', 0), .5);
+    allR(S1, m('rect', .8)); allR(R1, m('rect', .8));
+    slab(p, S1[1], S1[2], cen(S1), '2', m('rect', 3), { fill: COL.chalk }); slab(p, S1[0], S1[1], cen(S1), '2', m('rect', 3), { fill: COL.chalk });
+    slab(p, R1[1], R1[2], cen(R1), '3.5', m('rect', 3), { fill: COL.chalk }); slab(p, R1[0], R1[1], cen(R1), '2', m('rect', 3), { fill: COL.chalk });
+    show(word(p, '對應角相等 ✓', 800, 255, { size: 32, fill: OK, weight: 700, anchor: 'start' }), m('rect', 1.4), .4);
+    show(word(p, '對應邊成比例 ✗', 800, 320, { size: 32, fill: NO, weight: 700, anchor: 'start' }), m('rect', 4.2), .4);
+    show(word(p, '不相似', 1130, 290, { size: 34, fill: NO, weight: 700, anchor: 'start' }), m('rect', 6.4), .4);
+    // row 2: a square and a rhombus
+    const S2 = sq(230, 590, 160), c2 = [560, 590], h = 160 * Math.sin(55 * D2R) / 2, w = 160 * Math.cos(55 * D2R) / 2;
+    const R2 = [[c2[0] - 80 + w, c2[1] - h], [c2[0] - 80 - w, c2[1] + h], [c2[0] + 80 - w, c2[1] + h], [c2[0] + 80 + w, c2[1] - h]];
+    const r2 = G(p, { o: 0 }); poly(r2, S2); poly(r2, R2, { fill: FILL2, stroke: VY }); show(r2, m('rhom', 0), .5);
+    [S2, R2].forEach(Q => Q.forEach((q, i) => ticks(p, q, Q[(i + 1) % 4], 1, m('rhom', 1.4))));
+    allR(S2, m('rhom', 3.4)); arcs(p, R2[1], R2[0], R2[2], 1, m('rhom', 3.4), 26);
+    show(lab(p, '55°', R2[1][0] + 52, R2[1][1] - 12, { size: 26, fill: AG }), m('rhom', 3.6), .4);
+    show(word(p, '對應邊成比例 ✓', 800, 565, { size: 32, fill: OK, weight: 700, anchor: 'start' }), m('rhom', 2.2), .4);
+    show(word(p, '對應角相等 ✗', 800, 630, { size: 32, fill: NO, weight: 700, anchor: 'start' }), m('rhom', 4.6), .4);
+    show(word(p, '不相似', 1130, 600, { size: 34, fill: NO, weight: 700, anchor: 'start' }), m('rhom', 6.4), .4);
+    show(pill(p, '對應角相等、對應邊成比例：兩個都要成立', 640, 770, OK, { size: 30, w: 660 }), m('need', .3), .5);
+  }],
+
+  ['q2', '隨堂練習', () => { panel(0); }, { ask: done => quiz(SCREEN, [{
+    id: 'c-always', prompt: ['下列哪一組圖形一定相似？'],
+    build: choice([['兩個長方形'], ['兩個菱形'], ['兩個正方形'], ['兩個等腰三角形']], 2,
+      '兩個正方形：四個角都是 90°，四邊都一樣長，對應角相等、對應邊成比例，一定相似。', [
+        '長方形的角都相等，但長和寬的比不一定一樣，對應邊不一定成比例。',
+        '菱形的邊成比例，但角不一定相等。',
+        null,
+        '等腰三角形的頂角不一定一樣大，對應角不一定相等。']),
+  }], done) }],
+
+  ['q3', '隨堂練習', () => {
+    const p = panel(0);
+    const Q1 = place(QUAD(1), 420, 300, 40), Q2 = place(QUAD(1), 1000, 320, 27);
+    poly(p, Q1); poly(p, Q2, { fill: FILL2, stroke: VY });
+    vlabs(p, Q1, ['A', 'B', 'C', 'D'], null, { size: 32 }); vlabs(p, Q2, ['P', 'Q', 'R', 'S'], null, { size: 30 });
+    slab(p, Q1[0], Q1[1], cen(Q1), '6', null); slab(p, Q1[1], Q1[2], cen(Q1), '9', null);
+    slab(p, Q2[0], Q2[1], cen(Q2), '4', null); slab(p, Q2[1], Q2[2], cen(Q2), '?', null, { fill: SG });
+    arcs(p, Q2[1], Q2[0], Q2[2], 1, null, 22); alab(p, Q2[1], Q2[0], Q2[2], '110°', null, { d: 52, size: 24 });
+    lab(p, '四邊形 ABCD ∼ 四邊形 PQRS', 760, 70, { size: 36, fill: OK, o: 1 });
+  }, { ask: done => quiz(BAND, [{
+    id: 'c-poly', prompt: ['四邊形 ABCD ∼ 四邊形 PQRS，AB = 6，BC = 9，PQ = 4，∠Q = 110°。'],
+    build: blanks([
+      { parts: ['QR = ', { box: '6' }], why: 'AB : PQ = BC : QR，6 : 4 = 9 : QR，6 × QR = 36，QR = 6。', hint: 'AB 對 PQ、BC 對 QR，列出比例式。',
+        fx: solWork([
+          { note: '對應邊成比例', m: ['AB : PQ = BC : QR'] },
+          ['6 : 4 = 9 : QR'],
+          ['6 × QR = 4 × 9 = 36'],
+          { m: ['QR = 6'], ok: true },
+        ], { col: 0, of: 2 }) },
+      { parts: ['∠B = ', { box: '110' }, '°'], why: '∠B 和 ∠Q 是對應角，∠B = ∠Q = 110°。', hint: 'B 對應哪一個頂點？',
+        fx: solWork([
+          { note: '對應角相等，B 對應 Q', m: ['∠B = ∠Q = 110°'], ok: true },
+        ], { col: 1, of: 2 }) },
+    ]),
+  }], done) }],
+
+  ['aa', 'AA 相似性質', (m, D) => {
+    const p = panel(0);
+    const L = centered(tri3(1, 70, 60)), Q1 = place(L, 260, 400, 200), Q2 = place(L, 780, 400, 340);
+    const g1 = G(p, { o: 0 }); poly(g1, Q1); vlabs(g1, Q1, ['A', 'B', 'C'], null, { size: 32, fill: VX }); show(g1, .3, .5);
+    const g2 = G(p, { o: 0 }); poly(g2, Q2, { fill: FILL2, stroke: VY }); vlabs(g2, Q2, ['D', 'E', 'F'], null, { size: 32, fill: VY }); show(g2, .5, .5);
+    for (const [Q, r] of [[Q1, 28], [Q2, 34]]) {
+      arcs(p, Q[0], Q[1], Q[2], 1, m('given', .3), r); alab(p, Q[0], Q[1], Q[2], '50°', m('given', .4), { d: r + 34 });
+      arcs(p, Q[1], Q[0], Q[2], 2, m('given', 2.6), r); alab(p, Q[1], Q[0], Q[2], '70°', m('given', 2.7), { d: r + 36 });
+      arcs(p, Q[2], Q[0], Q[1], 3, m('third', 2.4), r); alab(p, Q[2], Q[0], Q[1], '60°', m('third', 2.5), { d: r + 40 });
+    }
+    const x0 = 1110;
+    show(lab(p, '∠A = ∠D，∠B = ∠E', x0, 200, { size: 34, fill: AG, anchor: 'start' }), m('given', 1), .4);
+    show(lab(p, '∠C = 180° − 50° − 70° = 60°', x0, 270, { size: 30, fill: AG, anchor: 'start' }), m('third', .6), .4);
+    show(lab(p, '∠C = ∠F', x0, 330, { size: 34, fill: AG, anchor: 'start' }), m('third', 2.6), .4);
+    // the small triangle laid on the angle at D
+    const cp = G(p, { x: Q1[0][0], y: Q1[0][1], o: 0 });
+    const rel = Q1.map(q => vsub(q, Q1[0]));
+    poly(cp, rel, { fill: FILL3, stroke: CT, 'stroke-width': 4, 'fill-opacity': .85 });
+    show(cp, m('fit', 0), .4);
+    tw(cp, { x: Q2[0][0], y: Q2[0][1] }, m('fit', .4), 1.6);
+    const Bm = vadd(Q2[0], rel[1]), Cm = vadd(Q2[0], rel[2]);
+    show(seg(p, Bm, Cm, { stroke: CT, 'stroke-width': 7 }, { o: 0 }), m('fit', 3), .4);
+    show(seg(p, Q2[1], Q2[2], { stroke: VY, 'stroke-width': 7 }, { o: 0 }), m('fit', 3), .4);
+    show(lab(p, 'BC // EF', x0, 420, { size: 34, fill: CT, anchor: 'start' }), m('fit', 4.2), .4);
+    show(lab(p, 'AB : DE = AC : DF = BC : EF', x0, 480, { size: 30, fill: VY, anchor: 'start' }), m('fit', 6.6), .4);
+    show(lab(p, '△ABC ∼ △DEF', 520, 700, { size: 46, fill: OK }), m('name', .2), .5);
+    show(pill(p, 'AA 相似性質', x0 + 160, 580, OK, { w: 300 }), m('name', .6), .5);
+    show(word(p, '兩組角對應相等', x0 + 160, 660, { size: 30, weight: 600 }), m('name', 1.6), .4);
+  }],
+
+  ['q4', '隨堂練習', () => {
+    const p = panel(0);
+    const A = [760, 70], B = [560, 560], C = [1040, 560], Dd = lerp(A, B, 4 / 6), E = lerp(A, C, 4 / 6);
+    poly(p, [A, B, C]);
+    seg(p, Dd, E, { stroke: VY, 'stroke-width': 5 });
+    vlabs(p, [A, B, C], ['A', 'B', 'C'], null, { size: 32 });
+    lab(p, 'D', Dd[0] - 30, Dd[1] + 10, { size: 32, o: 1 }); lab(p, 'E', E[0] + 30, E[1] + 10, { size: 32, o: 1 });
+    slab(p, A, Dd, C, '4', null); slab(p, Dd, B, C, '2', null);
+    lab(p, '6', (Dd[0] + E[0]) / 2, Dd[1] - 14, { size: 32, fill: VY, o: 1 });
+    lab(p, '?', 800, 610, { size: 34, fill: SG, o: 1 });
+    arcs(p, Dd, A, E, 1, null, 26); arcs(p, B, A, C, 1, null, 26);
+    word(p, 'DE // BC', 1280, 220, { size: 34, fill: VY, weight: 700, o: 1 });
+    word(p, '∠ADE = ∠B（同位角）', 1280, 290, { size: 28, fill: AG, weight: 600, o: 1 });
+    word(p, '∠A 是共用角', 1280, 345, { size: 28, fill: AG, weight: 600, o: 1 });
+  }, { ask: done => quiz(BAND, [{
+    id: 'c-aa', prompt: ['DE // BC，AD = 4，DB = 2，DE = 6。△ADE ∼ △ABC（AA），求 BC。'],
+    build: blanks([
+      { parts: ['BC = ', { box: '9' }], why: 'AD : AB = DE : BC，4 : 6 = 6 : BC，4 × BC = 36，BC = 9。', hint: 'AB = AD + DB = 6；AD 對 AB、DE 對 BC。',
+        fx: solWork([
+          { note: 'AB = AD + DB', m: ['AB = 4 + 2 = 6'] },
+          { note: '△ADE ∼ △ABC，對應邊成比例', m: ['AD : AB = DE : BC'] },
+          ['4 : 6 = 6 : BC'],
+          ['4 × BC = 36'],
+          { m: ['BC = 9'], ok: true },
+        ]) },
+    ]),
+  }], done) }],
+
+  ['sas', 'SAS 相似性質', (m, D) => {
+    const p = panel(0);
+    const u = 42, A = [270, 260], B = polar(A, 115, 3 * u), C = polar(A, 55, 4 * u);
+    const Dd = [760, 200], E = polar(Dd, 115, 6 * u), F_ = polar(Dd, 55, 8 * u);
+    const g1 = G(p, { o: 0 }); poly(g1, [A, B, C]); vlabs(g1, [A, B, C], ['A', 'B', 'C'], null, { size: 32, fill: VX }); show(g1, .3, .5);
+    const g2 = G(p, { o: 0 }); poly(g2, [Dd, E, F_], { fill: FILL2, stroke: VY }); vlabs(g2, [Dd, E, F_], ['D', 'E', 'F'], null, { size: 32, fill: VY }); show(g2, .5, .5);
+    arcs(p, A, B, C, 1, m('given', .2), 28); arcs(p, Dd, E, F_, 1, m('given', .2), 34);
+    alab(p, A, B, C, '60°', m('given', .3), { d: 62 }); alab(p, Dd, E, F_, '60°', m('given', .3), { d: 70 });
+    slab(p, A, B, C, '3', m('given', 2.6)); slab(p, Dd, E, F_, '6', m('given', 2.6));
+    slab(p, A, C, B, '4', m('given', 4.4)); slab(p, Dd, F_, E, '8', m('given', 4.4));
+    const x0 = 1110;
+    show(lab(p, '∠A = ∠D', x0, 200, { size: 34, fill: AG, anchor: 'start' }), m('given', .6), .4);
+    show(lab(p, 'AB : DE = 3 : 6 = 1 : 2', x0, 270, { size: 32, fill: VY, anchor: 'start' }), m('given', 2.8), .4);
+    show(lab(p, 'AC : DF = 4 : 8 = 1 : 2', x0, 330, { size: 32, fill: VY, anchor: 'start' }), m('given', 4.6), .4);
+    const cp = G(p, { x: A[0], y: A[1], o: 0 });
+    poly(cp, [[0, 0], vsub(B, A), vsub(C, A)], { fill: FILL3, stroke: CT, 'stroke-width': 4, 'fill-opacity': .85 });
+    show(cp, m('fit', 0), .4);
+    tw(cp, { x: Dd[0], y: Dd[1] }, m('fit', .4), 1.6);
+    const Bm = lerp(Dd, E, .5), Cm = lerp(Dd, F_, .5);
+    dotAt(p, Bm, m('fit', 2.4), CT, 8); dotAt(p, Cm, m('fit', 2.4), CT, 8);
+    show(word(p, 'B、C 落在 DE、DF 的中點', x0, 395, { size: 28, fill: CT, weight: 700, anchor: 'start' }), m('fit', 2.6), .4);
+    show(seg(p, E, F_, { stroke: VY, 'stroke-width': 7 }, { o: 0 }), m('fit', 4.4), .4);
+    show(lab(p, 'BC // EF', x0, 460, { size: 34, fill: CT, anchor: 'start' }), m('fit', 4.6), .4);
+    show(lab(p, '△ABC ∼ △DEF', 520, 720, { size: 46, fill: OK }), m('name', .2), .5);
+    show(pill(p, 'SAS 相似性質', x0 + 170, 560, OK, { w: 320 }), m('name', .6), .5);
+    show(word(p, '一組角相等，', x0 + 170, 640, { size: 30, weight: 600 }), m('name', 1.6), .4);
+    show(word(p, '夾此角的兩邊成比例', x0 + 170, 690, { size: 30, weight: 600 }), m('name', 2.4), .4);
+  }],
+
+  ['sss', 'SSS 相似性質', (m, D) => {
+    const p = panel(0);
+    const L = centered(triS(6, 5, 4)), Q1 = place(L, 250, 400, 32), Q2 = place(L, 740, 380, 64);
+    const g1 = G(p, { o: 0 }); poly(g1, Q1); vlabs(g1, Q1, ['A', 'B', 'C'], null, { size: 32, fill: VX }); show(g1, .3, .5);
+    const g2 = G(p, { o: 0 }); poly(g2, Q2, { fill: FILL2, stroke: VY }); vlabs(g2, Q2, ['D', 'E', 'F'], null, { size: 32, fill: VY }); show(g2, .5, .5);
+    const sides = [[0, 1, '4', '8', 1], [2, 0, '5', '10', 2], [1, 2, '6', '12', 3]];
+    sides.forEach(([i, j, a, b, n], k) => {
+      slab(p, Q1[i], Q1[j], cen(Q1), a, m('given', .5 + k * .6));
+      slab(p, Q2[i], Q2[j], cen(Q2), b, m('given', 3 + k * .6));
+      ticks(p, Q1[i], Q1[j], n, m('ratio', .3 + k * 1.7), OK); ticks(p, Q2[i], Q2[j], n, m('ratio', .3 + k * 1.7), OK);
+    });
+    const x0 = 1110;
+    ['AB : DE = 4 : 8', 'CA : FD = 5 : 10', 'BC : EF = 6 : 12'].forEach((s, k) =>
+      show(lab(p, s, x0, 200 + k * 64, { size: 34, fill: VY, anchor: 'start' }), m('ratio', .4 + k * 1.7), .4));
+    show(lab(p, '= 1 : 2', x0 + 120, 400, { size: 36, fill: OK, anchor: 'start' }), m('ratio', 5.6), .4);
+    show(lab(p, '△ABC ∼ △DEF', 520, 700, { size: 46, fill: OK }), m('name', .2), .5);
+    show(pill(p, 'SSS 相似性質', x0 + 170, 520, OK, { w: 320 }), m('name', .6), .5);
+    show(word(p, '三組對應邊成比例', x0 + 170, 600, { size: 30, weight: 600 }), m('name', 1.6), .4);
+  }],
+
+  ['q5', '隨堂練習', () => {
+    const p = panel(0);
+    const L = triS(12, 9, 6);
+    const Q1 = place(centered(L), 420, 330, 26), Q2 = place(centered(L), 1040, 360, 26 * 2 / 3);
+    poly(p, Q1); poly(p, Q2, { fill: FILL2, stroke: VY });
+    vlabs(p, Q1, ['A', 'B', 'C'], null, { size: 32 }); vlabs(p, Q2, ['D', 'E', 'F'], null, { size: 30 });
+    slab(p, Q1[0], Q1[1], cen(Q1), '6', null); slab(p, Q1[2], Q1[0], cen(Q1), '9', null); slab(p, Q1[1], Q1[2], cen(Q1), '12', null);
+    slab(p, Q2[0], Q2[1], cen(Q2), '4', null); slab(p, Q2[2], Q2[0], cen(Q2), '6', null); slab(p, Q2[1], Q2[2], cen(Q2), '?', null, { fill: SG });
+    arcs(p, Q1[0], Q1[1], Q1[2], 1, null, 24); arcs(p, Q2[0], Q2[1], Q2[2], 1, null, 20);
+    word(p, '∠A = ∠D', 760, 90, { size: 32, fill: AG, weight: 700, o: 1 });
+  }, { ask: done => quiz(BAND, [{
+    id: 'c-sss', prompt: ['△ABC 的三邊長是 6、8、10。下列哪一個三角形和 △ABC 相似？'],
+    build: choice([['3、4、6'], ['9、12、15'], ['12、16、18']], 1,
+      '9 : 6 = 12 : 8 = 15 : 10 = 3 : 2，三組對應邊成比例（SSS 相似）。', [
+        '3 : 6 = 4 : 8 = 1 : 2，但 6 : 10 = 3 : 5，不成比例。', null,
+        '12 : 6 = 16 : 8 = 2 : 1，但 18 : 10 = 9 : 5，不成比例。']),
+  }, {
+    id: 'c-sas', prompt: ['∠A = ∠D，AB = 6，AC = 9，BC = 12，DE = 4，DF = 6。△ABC ∼ △DEF（SAS），求 EF。'],
+    build: blanks([
+      { parts: ['EF = ', { box: '8' }], why: 'AB : DE = AC : DF = 3 : 2，所以 BC : EF = 3 : 2，12 : EF = 3 : 2，EF = 8。', hint: '先算出 AB : DE，BC : EF 也是這個比。',
+        fx: solWork([
+          { note: '夾 ∠A 與 ∠D 的兩邊', m: ['AB : DE = 6 : 4 = 3 : 2'] },
+          ['AC : DF = 9 : 6 = 3 : 2'],
+          { note: '△ABC ∼ △DEF，第三邊也成比例', m: ['12 : EF = 3 : 2'] },
+          ['3 × EF = 24'],
+          { m: ['EF = 8'], ok: true },
+        ]) },
+    ]),
+  }], done) }],
+
+  ['perim', '周長比', (m, D) => {
+    const p = panel(0);
+    const Q1 = RT345([170, 520], 40), Q2 = RT345([540, 580], 80);
+    const g1 = G(p, { o: 0 }); poly(g1, Q1); vlabs(g1, Q1, ['A', 'B', 'C'], null, { size: 30, fill: VX }); rmarkAt(g1, Q1[1], Q1[0], Q1[2], null, 16); show(g1, m('tri', 0), .5);
+    const g2 = G(p, { o: 0 }); poly(g2, Q2, { fill: FILL2, stroke: VY }); vlabs(g2, Q2, ['D', 'E', 'F'], null, { size: 30, fill: VY }); rmarkAt(g2, Q2[1], Q2[0], Q2[2], null, 20); show(g2, m('tri', 3), .5);
+    [[0, 1, '3', '6'], [1, 2, '4', '8'], [2, 0, '5', '10']].forEach(([i, j, a, b]) => {
+      slab(p, Q1[i], Q1[j], cen(Q1), a, m('tri', 1)); slab(p, Q2[i], Q2[j], cen(Q2), b, m('tri', 4));
+    });
+    show(lab(p, '3 + 4 + 5 = 12', 250, 640, { size: 34, fill: VX }), m('sum', .2), .4);
+    show(lab(p, '6 + 8 + 10 = 24', 700, 680, { size: 34, fill: VY }), m('sum', 1.4), .4);
+    const x0 = 1080;
+    show(lab(p, '邊長比 1 : 2', x0, 260, { size: 38, fill: VY, anchor: 'start' }), m('tri', 4.6), .4);
+    show(lab(p, '周長比 12 : 24 = 1 : 2', x0, 340, { size: 38, fill: OK, anchor: 'start' }), m('ratio', .2), .5);
+    show(pill(p, '周長比 = 對應邊長的比', x0 + 200, 460, OK, { w: 400 }), m('rule', .3), .5);
+  }],
+
+  ['area', '面積比', (m, D) => {
+    const p = panel(0);
+    const Q1 = RT345([110, 560], 40), Q2 = RT345([360, 560], 80), Q3 = RT345([780, 560], 120);
+    const g1 = G(p, { o: 0 }); poly(g1, Q1, { fill: '#cfe0f5', stroke: VY }); vlabs(g1, Q1, ['A', 'B', 'C'], null, { size: 28, fill: VX }); show(g1, .3, .5);
+    const g2 = G(p, { o: 0 }); poly(g2, Q2, { fill: 'none', stroke: VY }); show(g2, .5, .5);
+    const Mids = [lerp(Q2[0], Q2[1], .5), lerp(Q2[1], Q2[2], .5), lerp(Q2[2], Q2[0], .5)];
+    lattice(p, Q2, 2, m('split', 2.4), .5);
+    [0, 1, 2].forEach(i => dotAt(p, Mids[i], m('split', .3 + i * .4), SG, 7));
+    show(lab(p, '1 : 4 = 1² : 2²', 520, 640, { size: 38, fill: OK }), m('four', .3), .5);
+    show(word(p, '邊長比 1 : 2', 520, 700, { size: 28, fill: VY, weight: 600 }), m('four', .3), .4);
+    const g3 = G(p, { o: 0 }); poly(g3, Q3, { fill: 'none', stroke: VY }); show(g3, m('three', 0), .4);
+    lattice(p, Q3, 3, m('three', .4), .22);
+    show(lab(p, '1 : 9 = 1² : 3²', 1020, 640, { size: 38, fill: OK }), m('three', 3), .5);
+    show(word(p, '邊長比 1 : 3', 1020, 700, { size: 28, fill: VY, weight: 600 }), m('three', 3), .4);
+    show(pill(p, '面積比 = 對應邊長比的平方', 1180, 160, OK, { w: 460 }), m('rule', .3), .5);
+  }],
+
+  ['q6', '隨堂練習', () => {
+    const p = panel(0);
+    const L = centered(triS(6, 5, 4)), Q1 = place(L, 450, 330, 34), Q2 = place(L, 1000, 320, 51);
+    poly(p, Q1); poly(p, Q2, { fill: FILL2, stroke: VY });
+    vlabs(p, Q1, ['A', 'B', 'C'], null, { size: 30 }); vlabs(p, Q2, ['D', 'E', 'F'], null, { size: 30 });
+    lab(p, '△ABC ∼ △DEF', 730, 80, { size: 38, fill: OK, o: 1 });
+    lab(p, 'AB : DE = 2 : 3', 730, 560, { size: 36, fill: VY, o: 1 });
+  }, { ask: done => quiz(BAND, [{
+    id: 'c-ratio', prompt: ['△ABC ∼ △DEF，AB : DE = 2 : 3。△ABC 的周長是 18，面積是 8。'],
+    build: blanks([
+      { parts: ['△DEF 的周長 = ', { box: '27' }], why: '周長比 = 邊長比 = 2 : 3，18 : 周長 = 2 : 3，周長 = 27。', hint: '周長比等於對應邊長的比。',
+        fx: solWork([
+          { note: '周長比 = 邊長比', m: ['18 : x = 2 : 3'] },
+          ['2x = 54'],
+          { m: ['x = 27'], ok: true },
+        ], { col: 0, of: 2 }) },
+      { parts: ['△DEF 的面積 = ', { box: '18' }], why: '面積比 = 2² : 3² = 4 : 9，8 : 面積 = 4 : 9，面積 = 18。', hint: '面積比是邊長比的平方：2² : 3²。',
+        fx: solWork([
+          { note: '面積比 = 邊長比的平方', m: ['2² : 3² = 4 : 9'] },
+          ['8 : y = 4 : 9'],
+          ['4y = 72'],
+          { m: ['y = 18'], ok: true },
+        ], { col: 1, of: 2 }) },
+    ]),
+  }], done) }],
+
+  ['wrap', '重點整理', (m) => {
+    const p = panel(0);
+    const items = [
+      ['縮放：對應邊成比例、對應角相等', 'w1', '兩個條件都成立的多邊形叫做相似，記作 ∼', VX],
+      ['三角形的相似性質', 'w2', 'AA、SAS、SSS', OK],
+      ['相似形的周長比與面積比', 'w3', '周長比 = 邊長比；面積比 = 邊長比的平方', VY],
+    ];
+    items.forEach(([str, mark, ex, color], i) => {
+      const g = G(p, { x: -16, y: 190 + i * 210, o: 0 });
+      mk('circle', { cx: 130, cy: -12, r: 26, fill: color }, g);
+      T(g, String(i + 1), { x: 130, y: -1, size: 30, fill: '#fff', weight: 700, anchor: 'middle' });
+      T(g, str, { x: 180, size: 34, weight: 600 });
+      T(g, ex, { x: 180, y: 70, size: 32, fill: color, weight: 700 });
+      tw(g, { o: 1, x: 0 }, m(mark), .6);
+    });
+  }],
+
+  ['final1', '本節練習', () => { panel(0); }, { ask: done => quiz(SCREEN, [{
+    id: 'p-poly', prompt: ['四邊形 ABCD ∼ 四邊形 EFGH，A、B、C、D 的對應頂點依序是 E、F、G、H。AB = 8，BC = 10，EF = 12，∠A = 85°，∠B = 95°，∠C = 110°。'],
+    build: blanks([
+      { parts: ['FG = ', { box: '15' }], why: 'AB : EF = BC : FG，8 : 12 = 10 : FG，8 × FG = 120，FG = 15。', hint: 'AB 對 EF、BC 對 FG。',
+        fx: solWork([
+          { note: '對應邊成比例', m: ['AB : EF = BC : FG'] },
+          ['8 : 12 = 10 : FG'],
+          ['8 × FG = 120'],
+          { m: ['FG = 15'], ok: true },
+        ], { col: 0, of: 2 }) },
+      { parts: ['∠H = ', { box: '70' }, '°'], why: '∠D = 360° − 85° − 95° − 110° = 70°，∠H = ∠D = 70°。', hint: '先用四邊形內角和求 ∠D，H 對應 D。',
+        fx: solWork([
+          { note: '四邊形內角和 360°', m: ['∠D = 360° − 85° − 95° − 110°'] },
+          ['∠D = 70°'],
+          { note: 'H 對應 D', m: ['∠H = ∠D = 70°'], ok: true },
+        ], { col: 1, of: 2 }) },
+    ]),
+  }], done, '本節練習 · 第 1 組，共 3 組') }],
+
+  ['final2', '本節練習', () => { panel(0); }, { ask: done => quiz(SCREEN, [{
+    id: 'p-parallel', prompt: ['△ABC 中，D 在 AB 上、E 在 AC 上，DE // BC。AD = 6，DB = 4，DE = 9，△ADE 的面積是 18。'],
+    build: blanks([
+      { parts: ['BC = ', { box: '15' }], why: '△ADE ∼ △ABC（AA），AD : AB = 6 : 10 = 3 : 5，9 : BC = 3 : 5，BC = 15。', hint: 'AB = 6 + 4 = 10；DE 對 BC。',
+        fx: solWork([
+          { note: 'DE // BC，同位角相等，∠A 共用', m: ['△ADE ∼ △ABC'] },
+          ['AD : AB = 6 : 10 = 3 : 5'],
+          ['9 : BC = 3 : 5'],
+          { m: ['BC = 15'], ok: true },
+        ], { col: 0, of: 2 }) },
+      { parts: ['△ABC 的面積 = ', { box: '50' }], why: '面積比 = 3² : 5² = 9 : 25，18 : 面積 = 9 : 25，面積 = 50。', hint: '面積比是邊長比 3 : 5 的平方。',
+        fx: solWork([
+          { note: '面積比 = 邊長比的平方', m: ['3² : 5² = 9 : 25'] },
+          ['18 : y = 9 : 25'],
+          ['9y = 450'],
+          { m: ['y = 50'], ok: true },
+        ], { col: 1, of: 2 }) },
+    ]),
+  }], done, '本節練習 · 第 2 組，共 3 組') }],
+
+  ['final3', '本節練習', () => { panel(0); }, { ask: done => quiz(SCREEN, [{
+    id: 'p-sides', prompt: ['△ABC 的三邊長是 12、15、18，△DEF ∼ △ABC，△DEF 最短的邊長是 8。'],
+    build: blanks([
+      { parts: ['另外兩邊 = ', { box: '10' }, ' 和 ', { box: '12' }], why: '邊長比 8 : 12 = 2 : 3；15 × 2 ÷ 3 = 10，18 × 2 ÷ 3 = 12。', hint: '最短邊對最短邊：8 : 12 = 2 : 3。',
+        fx: solWork([
+          { note: '最短邊對最短邊', m: ['8 : 12 = 2 : 3'] },
+          { note: '其他兩邊也乘以 2 再除以 3', m: ['15 × 2 ÷ 3 = 10'] },
+          { m: ['18 × 2 ÷ 3 = 12'], ok: true },
+        ], { col: 0, of: 2 }) },
+      { parts: ['△DEF 的周長 = ', { box: '30' }], why: '8 + 10 + 12 = 30；也可以用周長比：45 × 2 ÷ 3 = 30。', hint: '把三邊加起來，或用周長比 = 邊長比。',
+        fx: solWork([
+          { note: '三邊相加', m: ['8 + 10 + 12 = 30'], ok: true },
+          { note: '驗算：周長比 = 邊長比', m: ['30 : 45 = 2 : 3'] },
+        ], { col: 1, of: 2 }) },
+    ]),
+  }], done, '本節練習 · 第 3 組，共 3 組') }],
+
+  ['finish', '完成', () => { panel(0); }, { ask: finishCard }],
+].map(([id, title, run, extra]) => ({ id, title, run, ...extra }));
+
+boot();
+</script>
+</body>
+</html>

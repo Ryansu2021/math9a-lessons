@@ -1,0 +1,542 @@
+<!doctype html>
+<html lang="zh-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>1-2 比例線段 — 國中數學九上</title>
+<link rel="stylesheet" href="../lib/engine.css">
+<link rel="expect" href="#bar" blocking="render"><!-- hold the first frame until the player exists, so the page transition can run -->
+<style>.card .prompt figure.fr { float: right; margin: 0 16px 0 24px; }</style>
+</head>
+<body>
+<script src="../lib/engine.js"></script>
+<script src="../solve.js?v=20261211c"></script>
+<script src="../meis.js?v=20261211a"></script>
+<link rel="stylesheet" href="../practice.css?v=20261211a">
+<script src="audio/zh-TW/timings.js"></script>
+<script>
+'use strict';
+// 1-2 比例線段. Beat table and decisions: books/math9a/chapters/ch02.md.
+window.MEIS_BEATS = {};
+const CHAPTER = { number: 2, title: '1-2 比例線段', minutes: 10, language: 'zh-TW', next: '../ch03/' };
+Object.assign(TRANSLATIONS.zh, { chapterNumber: '九年級上學期 · 第 1 章', chapterComplete: '1-2 完成' });
+
+const VX = '#6b46c1';    // the upper pieces AP, AQ (the triangle itself)
+const VY = '#1f6fc5';    // the parallel sides PQ, BC
+const CT = '#137a73';    // the lower pieces PB, QC
+const AG = '#c0397a';    // (angles; not used in this section)
+const SG = COL.task;     // auxiliary lines, heights, the question
+const OK = '#2f8a4a';    // parallel marks, what holds
+const FILL = '#f1edfc', F_B = '#dbe8f7', F_T = '#d8eeea', F_V = '#e4dcf8';
+
+/* ---------- chapter drawing helpers ---------- */
+const word = (p, str, x, y, { size = 34, fill = COL.chalk, anchor = 'middle', weight = 500, o = 0 } = {}) =>
+  T(p, str, { x, y, size, fill, anchor, weight, o });
+const pill = (p, str, x, y, color, { size = 32, w } = {}) => {
+  const g = G(p, { o: 0 }), ww = w || str.length * size + 60;
+  mk('rect', { x: x - ww / 2, y: y - size * .95, width: ww, height: size * 1.6, rx: size * .8, fill: color }, g);
+  T(g, str, { x, y: y + size * .05, size, weight: 700, fill: '#fff', anchor: 'middle' });
+  return g;
+};
+const rt = str => str.split(/(−?\d+\/\d+)/).filter(Boolean).map(t => {
+  const f = t.match(/^(−?)(\d+)\/(\d+)$/);
+  return f ? $m(...(f[1] ? ['−'] : []), F(+f[2], +f[3])) : t;
+});
+const mth = (p, parts, x, y, { size = 50, fill = COL.chalk, anchor = 'start' } = {}) => M(p, [].concat(parts), { x, y, size, fill, anchor, o: 0 });
+const vis = (e, t0, dur = .4) => { if (t0 == null) put(e, { o: 1 }); else show(e, t0, dur); return e; };
+const pts = a => a.map(q => q.join(',')).join(' ');
+const poly = (p, a, attrs = {}) => mk('polygon', { points: pts(a), fill: FILL, stroke: 'none', ...attrs }, p);
+const seg = (p, a, b, attrs = {}, o = {}) => path(p, `M${a[0]} ${a[1]}L${b[0]} ${b[1]}`, { stroke: VX, 'stroke-width': 5, fill: 'none', 'stroke-linecap': 'round', ...attrs }, o);
+const lerp = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+const midOf = (a, b) => lerp(a, b, .5);
+const unit = (a, b) => { const L = Math.hypot(b[0] - a[0], b[1] - a[1]); return [(b[0] - a[0]) / L, (b[1] - a[1]) / L]; };
+// a centred math label at q + off (off = [dx, dy])
+const lab = (p, s, q, off, { size = 36, fill = COL.chalk, t0 = null } = {}) =>
+  vis(M(p, [].concat(s), { x: q[0] + off[0], y: q[1] + off[1] + size * .34, size, fill, anchor: 'middle', o: 0 }), t0);
+const lenAt = (p, a, b, s, off, col, t0, size = 34) => lab(p, s, midOf(a, b), off, { size, fill: col, t0 });
+// n arrow heads at the middle of ab, pointing from a to b (parallel lines)
+function parMark(p, a, b, n, t0, col = OK) {
+  const [mx, my] = midOf(a, b), [ux, uy] = unit(a, b), g = G(p, { o: 0 });
+  for (let i = 0; i < n; i++) {
+    const o = (i - (n - 1) / 2) * 15 + 6, cx = mx + ux * o, cy = my + uy * o;
+    path(g, `M${cx - ux * 13 - uy * 11} ${cy - uy * 13 + ux * 11}L${cx} ${cy}L${cx - ux * 13 + uy * 11} ${cy - uy * 13 - ux * 11}`, { stroke: col, 'stroke-width': 4, fill: 'none' });
+  }
+  return vis(g, t0);
+}
+// n small ticks across the middle of ab (equal lengths)
+function ticks(p, a, b, n, t0, col = SG) {
+  const [mx, my] = midOf(a, b), [ux, uy] = unit(a, b), g = G(p, { o: 0 });
+  for (let i = 0; i < n; i++) {
+    const o = (i - (n - 1) / 2) * 10, cx = mx + ux * o, cy = my + uy * o;
+    seg(g, [cx - uy * 14, cy + ux * 14], [cx + uy * 14, cy - ux * 14], { stroke: col, 'stroke-width': 3.5 });
+  }
+  return vis(g, t0);
+}
+function rmark(p, c, u, v, t0, k = 22, col = SG) {
+  const a = [c[0] + u[0] * k, c[1] + u[1] * k], b = [a[0] + v[0] * k, a[1] + v[1] * k], d = [c[0] + v[0] * k, c[1] + v[1] * k];
+  return vis(path(p, `M${a[0]} ${a[1]}L${b[0]} ${b[1]}L${d[0]} ${d[1]}`, { stroke: col, 'stroke-width': 3.5, fill: 'none' }, { o: 0 }), t0);
+}
+const pin = (p, q, t0, col = COL.chalk, r = 7) => { const g = G(p, { o: 0 }); mk('circle', { cx: q[0], cy: q[1], r, fill: col }, g); return vis(g, t0); };
+// the lesson triangle: A top, B bottom left, C bottom right
+const TRI = { A: [470, 140], B: [190, 700], C: [830, 700] };
+const NAME_OFF = { A: [0, -34], B: [-32, 20], C: [32, 20], P: [-38, 0], Q: [38, 0], D: [-38, 0], E: [38, 0], R: [0, 42] };
+// the triangle ABC cut by PQ // BC at AP : AB = t; pieces coloured, names and parallel marks; returns P, Q
+function cutTri(p, T, t, t0, { pq = true, names = 'ABCPQ', nm = ['P', 'Q'] } = {}) {
+  const { A, B, C } = T, P = lerp(A, B, t), Q = lerp(A, C, t), g = G(p, { o: 0 });
+  poly(g, [A, B, C]);
+  seg(g, A, P, { stroke: VX }); seg(g, A, Q, { stroke: VX });
+  seg(g, P, B, { stroke: CT }); seg(g, Q, C, { stroke: CT });
+  seg(g, B, C, { stroke: VY });
+  if (pq) { seg(g, P, Q, { stroke: VY }); parMark(g, P, Q, 1, null); parMark(g, B, C, 1, null); }
+  const at = { A, B, C, [nm[0]]: P, [nm[1]]: Q };
+  for (const k of names.replace('P', nm[0]).replace('Q', nm[1])) lab(g, k, at[k], NAME_OFF[k], { size: 38 });
+  vis(g, t0, .6);
+  return { P, Q, g };
+}
+// a small figure for a quiz prompt: points, polygon fill, segments, names, labels
+function figSvg({ P: Pt, fill, segs = [], names = [], labs = [], pad = 36, w: W = 230 }) {
+  const all = Object.values(Pt), xs = all.map(q => q[0]), ys = all.map(q => q[1]);
+  const x0 = Math.min(...xs) - pad - 20, y0 = Math.min(...ys) - pad, w = Math.max(...xs) - x0 + pad + 20, h = Math.max(...ys) - y0 + pad;
+  const svg = mk('svg', { width: W, height: W * h / w, viewBox: `${x0} ${y0} ${w} ${h}`, 'aria-hidden': 'true' });
+  if (fill) mk('polygon', { points: pts(fill.map(k => Pt[k])), fill: FILL }, svg);
+  segs.forEach(([a, b, col = VX, dash]) => mk('line', { x1: Pt[a][0], y1: Pt[a][1], x2: Pt[b][0], y2: Pt[b][1], stroke: col, 'stroke-width': 4, 'stroke-linecap': 'round', ...(dash ? { 'stroke-dasharray': '8 6' } : {}) }, svg));
+  const txt = (s, q, fill = COL.chalk, size = 26) => { const t = mk('text', { x: q[0], y: q[1] + size * .35, 'font-size': size, 'text-anchor': 'middle', fill, 'font-weight': 600 }, svg); t.textContent = s; };
+  names.forEach(([k, off]) => txt(k, [Pt[k][0] + off[0], Pt[k][1] + off[1]]));
+  labs.forEach(([a, b, s, off, col = VY]) => { const m = midOf(Pt[a], Pt[b]); txt(s, [m[0] + off[0], m[1] + off[1]], col, 24); });
+  const f = document.createElement('figure'); f.className = 'fr'; f.append(svg); return f;
+}
+// the standard quiz triangle A, B, C with P on AB, Q on AC at AP : AB = t
+function triPts(t, n = ['P', 'Q']) {
+  const A = [150, 0], B = [0, 260], C = [300, 260];
+  return { A, B, C, [n[0]]: lerp(A, B, t), [n[1]]: lerp(A, C, t) };
+}
+
+/* ---------- compass and straightedge (as in math8b ch06) ---------- */
+const TRACE = '#8a8494';  // compass arcs left on the paper
+const dist = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1]);
+const atD = (c, deg, r) => [c[0] + r * Math.cos(deg * Math.PI / 180), c[1] + r * Math.sin(deg * Math.PI / 180)];
+const dirD = (v, q) => Math.atan2(q[1] - v[1], q[0] - v[0]) * 180 / Math.PI;
+const arcPath = (c, r, a0, a1) => { const A = atD(c, a0, r), B = atD(c, a1, r);
+  return `M${A[0]} ${A[1]}A${r} ${r} 0 ${Math.abs(a1 - a0) > 180 ? 1 : 0} ${a1 > a0 ? 1 : 0} ${B[0]} ${B[1]}`; };
+// a pair of compasses: needle at n, pencil at q
+function compass(p) {
+  const g = G(p, { o: 0 });
+  const leg = () => mk('line', { stroke: '#5d5a66', 'stroke-width': 7, 'stroke-linecap': 'round' }, g);
+  const L1 = leg(), L2 = leg();
+  const knob = mk('line', { stroke: '#3a3742', 'stroke-width': 9, 'stroke-linecap': 'round' }, g);
+  const hinge = mk('circle', { r: 12, fill: '#3a3742' }, g);
+  const tip = mk('circle', { r: 7, fill: SG }, g);
+  const nib = mk('circle', { r: 5, fill: '#3a3742' }, g);
+  const f = v => v.toFixed(2);
+  const set = (n, q) => {
+    const d = dist(n, q), len = Math.max(170, d / 2 + 50), hh = Math.sqrt(len * len - d * d / 4);
+    let px = 0, py = -1;
+    if (d > 1) { px = (q[1] - n[1]) / d; py = -(q[0] - n[0]) / d; if (py > 0) { px = -px; py = -py; } }
+    const h = [(n[0] + q[0]) / 2 + px * hh, (n[1] + q[1]) / 2 + py * hh];
+    for (const [e, a, b] of [[L1, n, h], [L2, q, h], [knob, h, [h[0] + px * 34, h[1] + py * 34]]])
+      for (const [k, v] of [['x1', a[0]], ['y1', a[1]], ['x2', b[0]], ['y2', b[1]]]) e.setAttribute(k, f(v));
+    hinge.setAttribute('cx', f(h[0])); hinge.setAttribute('cy', f(h[1]));
+    tip.setAttribute('cx', f(q[0])); tip.setAttribute('cy', f(q[1]));
+    nib.setAttribute('cx', f(n[0])); nib.setAttribute('cy', f(n[1]));
+  };
+  return { g, set };
+}
+// the compasses draw a short arc of the circle about c through q
+function swingAt(p, c, q, t0, k = 16, dur = .9) {
+  const r = dist(c, q), t = dirD(c, q), a0 = t - k, a1 = t + k;
+  draw(path(p, arcPath(c, r, a0, a1), { stroke: TRACE, 'stroke-width': 3, fill: 'none' }, { d: 0 }), t0, dur);
+  const cp = compass(p); cp.set(c, atD(c, a0, r));
+  show(cp.g, t0 - .35, .3);
+  prog(u => cp.set(c, atD(c, a0 + (a1 - a0) * u, r)), t0, dur);
+  hide(cp.g, t0 + dur + .1, .3);
+}
+// a straightedge lies along ab while the line is drawn
+function ruler(p, a, b, t0, dur = .9, attrs = {}) {
+  const L = dist(a, b), rg = G(p, { x: a[0], y: a[1], r: dirD(a, b), o: 0 });
+  mk('rect', { x: -40, y: 7, width: L + 80, height: 42, rx: 5, fill: '#f2e2a8', 'fill-opacity': .9, stroke: '#c9a64a', 'stroke-width': 2 }, rg);
+  show(rg, t0 - .4, .3); hide(rg, t0 + dur + .15, .3);
+  const e = seg(p, a, b, attrs, { d: 0 }); draw(e, t0, dur);
+  return e;
+}
+
+/* ---------- beats: [id, title, run(m, D), { ask }?] ---------- */
+const BEATS = [
+  ['intro', '1-2 比例線段', (m, D) => {
+    const sc = G(scene), g = G(sc, { o: 0, y: 24 });
+    word(g, '九年級上學期 · 第 1 章', 800, 100, { size: 30, fill: COL.dim, o: 1 });
+    word(g, '1-2 比例線段', 800, 190, { size: 80, weight: 600, o: 1 });
+    tw(g, { o: 1, y: 0 }, .2, 1.1, out);
+    const Ap = [700, 290], Bl = [480, 800], Cr = [920, 800], t = .52, P = lerp(Ap, Bl, t), Q = lerp(Ap, Cr, t);
+    draw(seg(sc, [360, 800], [1040, 800], { stroke: COL.dim, 'stroke-width': 4 }, { d: 0 }), m('ladder', 0), .6);
+    [Bl, Cr].forEach((f, i) => draw(seg(sc, Ap, f, { stroke: '#a8743a', 'stroke-width': 16 }, { d: 0 }), m('ladder', .4 + i * .4), .8));
+    draw(seg(sc, P, Q, { stroke: OK, 'stroke-width': 10 }, { d: 0 }), m('ladder', 3), .6);
+    show(word(sc, '橫桿 // 地面', 700, P[1] - 22, { size: 28, fill: OK, weight: 700 }), m('ladder', 3.5), .4);
+    [[Ap, P, VX], [P, Bl, CT], [Ap, Q, VX], [Q, Cr, CT]].forEach(([a, b, c], i) =>
+      draw(seg(sc, a, b, { stroke: c, 'stroke-width': 7 }, { d: 0 }), m('cut', .5 + (i % 2) * .8 + (i > 1 ? 2.2 : 0)), .6));
+    show(word(sc, '上段', 540, 440, { size: 30, fill: VX, weight: 700 }), m('cut', 1), .4);
+    show(word(sc, '下段', 470, 670, { size: 30, fill: CT, weight: 700 }), m('cut', 1.8), .4);
+    show(word(sc, '上段', 860, 440, { size: 30, fill: VX, weight: 700 }), m('cut', 3.2), .4);
+    show(word(sc, '下段', 930, 670, { size: 30, fill: CT, weight: 700 }), m('cut', 4), .4);
+    show(pill(sc, '兩邊的「上段 : 下段」一樣嗎？', 1240, 560, SG, { size: 30 }), m('ask', .3), .5);
+    hide(sc, D - .7, .6);
+  }],
+
+  ['area', '等高三角形的面積比', (m, D) => {
+    const p = panel(0), { A, B, C } = TRI, Dp = lerp(B, C, .6), H = [A[0], 700];
+    const f1 = poly(p, [A, B, Dp], { fill: F_V }), f2 = poly(p, [A, Dp, C], { fill: F_T });
+    put(f1, { o: 0 }); put(f2, { o: 0 }); show(f1, m('fig', .2), .5); show(f2, m('fig', 1.4), .5);
+    const g = G(p, { o: 0 });
+    seg(g, A, B); seg(g, A, C); seg(g, B, C, { stroke: VY }); seg(g, A, Dp, { stroke: VX, 'stroke-width': 4 });
+    ['A', 'B', 'C'].forEach(k => lab(g, k, TRI[k], NAME_OFF[k], { size: 38 })); lab(g, 'D', Dp, [0, 42], { size: 38 });
+    show(g, m('fig', -1.5), .6);
+    draw(seg(p, A, H, { stroke: SG, 'stroke-width': 4, 'stroke-dasharray': '10 8' }, { d: 0 }), m('h', .2), .6);
+    rmark(p, H, [0, -1], [-1, 0], m('h', .8));
+    show(word(p, '高', A[0] - 30, 440, { size: 32, fill: SG, weight: 700 }), m('h', .8), .4);
+    lenAt(p, B, Dp, '3', [0, 80], VY, m('ratio', 5));
+    lenAt(p, Dp, C, '2', [0, 80], VY, m('ratio', 5.4));
+    show(mth(p, ['△ABD : △ADC = BD : DC'], 950, 260), m('ratio', 1.5), .5);
+    show(mth(p, ['= 3 : 2'], 1170, 360, { fill: SG }), m('ratio', 7), .5);
+    show(pill(p, '高相等：面積比 = 底的比', 1180, 500, VX, { size: 32 }), m('rule', .2), .5);
+  }],
+
+  ['why', '為什麼成比例', (m, D) => {
+    const p = panel(0), { A, B, C } = TRI, t = .45, P = lerp(A, B, t), Q = lerp(A, C, t);
+    const fA = poly(p, [A, P, Q], { fill: F_V }), fB = poly(p, [B, P, Q], { fill: F_B }), fC = poly(p, [C, P, Q], { fill: F_T }), fB2 = poly(p, [B, P, Q], { fill: F_B });
+    [fA, fB, fC, fB2].forEach(f => put(f, { o: 0 }));
+    show(fA, m('s1', .2), .5); show(fB, m('s1', .4), .5); hide(fB, m('s2', 0), .4);
+    show(fC, m('s2', .2), .5); show(fB2, m('s3', .3), .5);
+    cutTri(p, TRI, t, m('fig', .2));
+    const g = G(p, { o: 0 });
+    seg(g, [B[0] - 20, P[1]], [C[0] + 20, P[1]], { stroke: SG, 'stroke-width': 3, 'stroke-dasharray': '8 8' });
+    seg(g, B, [B[0], P[1]], { stroke: SG, 'stroke-width': 4, 'stroke-dasharray': '10 8' });
+    seg(g, C, [C[0], P[1]], { stroke: SG, 'stroke-width': 4, 'stroke-dasharray': '10 8' });
+    show(g, m('s3', 3), .5);
+    [['△APQ : △BPQ = AP : PB', 's1'], ['△APQ : △CPQ = AQ : QC', 's2'], ['△BPQ = △CPQ', 's3']].forEach(([s, k], i) =>
+      show(mth(p, [s], 960, 230 + i * 110, { size: 46 }), m(k, 1), .5));
+    show(word(p, '同底 PQ、等高', 1180, 510, { size: 28, fill: SG, weight: 700 }), m('s3', 5), .4);
+    show(pill(p, 'AP : PB = AQ : QC', 1170, 620, OK, { size: 36, w: 480 }), m('ans', 4), .5);
+  }],
+
+  ['prop1', '平行線截比例線段', (m, D) => {
+    const p = panel(0), { P, Q } = cutTri(p, TRI, 8 / 14, .2), { A, B, C } = TRI;
+    lenAt(p, A, P, '8', [-36, 0], VX, m('ex', .5)); lenAt(p, P, B, '6', [-36, 0], CT, m('ex', 1.5));
+    lenAt(p, A, Q, '12', [40, 0], VX, m('ex', 2.5));
+    const q = lenAt(p, Q, C, '?', [40, 0], SG, m('ex', 3.5)); hide(q, m('solve', 7.6), .3);
+    lenAt(p, Q, C, '9', [40, 0], OK, m('solve', 7.9));
+    show(word(p, '平行線截比例線段性質', 960, 140, { size: 32, fill: SG, weight: 700, anchor: 'start' }), m('rule', .5), .4);
+    show(mth(p, ['AP : PB = AQ : QC'], 960, 230, { size: 50, fill: VX }), m('rule', 3), .5);
+    show(mth(p, ['AP : AB = AQ : AC'], 960, 320, { size: 46 }), m('more', 1), .5);
+    show(mth(p, ['PB : AB = QC : AC'], 960, 400, { size: 46 }), m('more', 5.5), .5);
+    show(mth(p, ['8 : 6 = 12 : QC'], 960, 510, { size: 50 }), m('solve', .2), .5);
+    show(mth(p, ['8 × QC = 72,   QC = 9'], 960, 600, { size: 50, fill: OK }), m('solve', 5), .5);
+  }],
+
+  ['q1', '隨堂練習', () => {
+    const p = panel(0), T = { A: [800, 90], B: [560, 580], C: [1080, 580] };
+    const { P, Q } = cutTri(p, T, 10 / 14, .2);
+    lenAt(p, T.A, P, '10', [-40, 0], VX, .4); lenAt(p, P, T.B, '4', [-36, 0], CT, .4);
+    lenAt(p, T.A, Q, '15', [40, 0], VX, .4); lenAt(p, Q, T.C, '?', [36, 0], SG, .4);
+  }, { ask: done => quiz(BAND, [{
+    id: 'c-cut', prompt: ['PQ // BC。（1）用圖中的長度求 QC；（2）若 AP : AB = 3 : 5、AC = 20，求 AQ。'],
+    build: blanks([
+      { parts: ['（1）QC = ', { box: '6' }], why: 'AP : PB = AQ : QC：10 : 4 = 15 : QC，10QC = 60，QC = 6。', hint: '上段比下段：AP : PB = AQ : QC。',
+        fx: solWork([
+          { note: 'AP : PB = AQ : QC', m: ['10 : 4 = 15 : QC'] },
+          ['10 × QC = 60'],
+          { m: ['QC = 6'], ok: true },
+        ], { col: 0, of: 2 }) },
+      { parts: ['（2）AQ = ', { box: '12' }], why: 'AP : AB = AQ : AC：3 : 5 = AQ : 20，5AQ = 60，AQ = 12。', hint: '上段比整段：AP : AB = AQ : AC。',
+        fx: solWork([
+          { note: 'AP : AB = AQ : AC', m: ['3 : 5 = AQ : 20'] },
+          ['5 × AQ = 60'],
+          { m: ['AQ = 12'], ok: true },
+        ], { col: 1, of: 2 }) },
+    ]),
+  }], done) }],
+
+  ['prop2', 'PQ 和 BC 的比', (m, D) => {
+    const p = panel(0), { A, B, C } = TRI, t = .4, R = lerp(B, C, .6), P = lerp(A, B, t), Q = lerp(A, C, t);
+    const fr = poly(p, [P, R, C, Q], { fill: F_B }); put(fr, { o: 0 }); show(fr, m('pr', 4), .5);
+    cutTri(p, TRI, t, .2);
+    draw(seg(p, P, R, { stroke: SG, 'stroke-width': 4, 'stroke-dasharray': '10 8' }, { d: 0 }), m('pr', .5), .6);
+    lab(p, 'R', R, NAME_OFF.R, { size: 38, t0: m('pr', 1) });
+    parMark(p, P, R, 2, m('pr', 1.5), SG); parMark(p, A, C, 2, m('pr', 1.5), SG);
+    ticks(p, P, Q, 1, m('pr', 8)); ticks(p, R, C, 1, m('pr', 8));
+    lenAt(p, A, P, '6', [-36, 0], VX, m('ex', .5)); lenAt(p, P, B, '9', [-36, 0], CT, m('ex', 1));
+    lenAt(p, B, C, '20', [0, 80], VY, m('ex', 3));
+    const q = lenAt(p, P, Q, '?', [-50, -24], SG, m('ex', 3.5)); hide(q, m('ex', 7.5), .3);
+    lenAt(p, P, Q, '8', [-50, -24], OK, m('ex', 7.8));
+    show(mth(p, ['PQ = RC'], 960, 200), m('pr', 9), .5);
+    show(mth(p, ['RC : BC = AP : AB'], 960, 290), m('rc', 1), .5);
+    show(mth(p, ['PQ : BC = AP : AB = AQ : AC'], 940, 400, { size: 44, fill: VY }), m('rule', .5), .5);
+    show(mth(p, ['PQ : 20 = 6 : 15,   PQ = 8'], 960, 510, { size: 46 }), m('ex', 4), .5);
+    show(pill(p, '不是 AP : PB（上段比下段）', 1110, 620, SG, { size: 30 }), m('warn', 1), .5);
+  }],
+
+  ['q2', '隨堂練習', () => { panel(0); }, { ask: done => quiz(SCREEN, [{
+    id: 'c-pq', prompt: [figSvg({ P: triPts(1 / 3), fill: ['A', 'B', 'C'],
+      segs: [['A', 'B'], ['A', 'C'], ['B', 'C', VY], ['P', 'Q', VY]],
+      names: [['A', [0, -22]], ['B', [-20, 14]], ['C', [20, 14]], ['P', [-24, 0]], ['Q', [24, 0]]],
+      labs: [['A', 'P', '4', [-26, 0], VX], ['P', 'B', '8', [-26, 0], CT], ['B', 'C', '18', [0, 28]], ['P', 'Q', '?', [0, -16], SG]] }),
+      '△ABC 中，PQ // BC，AP = 4、PB = 8、BC = 18。PQ 的長是多少？'],
+    build: choice([['6'], ['9'], ['12'], ['4']], 0, 'PQ : BC = AP : AB = 4 : 12，PQ : 18 = 1 : 3，PQ = 6。', [
+      null,
+      '用了 AP : PB = 4 : 8；PQ : BC 要用上段比整段 AP : AB。',
+      '用了 PB : AB；和 PQ 對應的是上段 AP。',
+      '4 是 AP 的長；PQ : BC = AP : AB = 1 : 3。',
+    ], solWork([
+      { note: 'AB = 4 + 8 = 12', m: ['PQ : BC = AP : AB'] },
+      ['PQ : 18 = 4 : 12'],
+      ['12 × PQ = 72'],
+      { m: ['PQ = 6'], ok: true },
+    ])),
+  }], done) }],
+
+  ['lines', '平行線截兩直線', (m, D) => {
+    const p = panel(0), Y = [180, 360, 630];
+    const A = [250, 180], B = [298, 360], C = [370, 630], Dd = [560, 180], E = [664, 360], Fp = [820, 630], Gp = [608, 360], H = [680, 630];
+    Y.forEach((y, i) => {
+      draw(seg(p, [110, y], [1000, y], { stroke: OK, 'stroke-width': 4 }, { d: 0 }), m('fig', .2 + i * .3), .6);
+      show(word(p, 'L' + '₁₂₃'[i], 1040, y + 10, { size: 32, fill: OK, weight: 700, anchor: 'start' }), m('fig', .5 + i * .3), .4);
+    });
+    draw(seg(p, lerp(A, C, -.13), lerp(A, C, 1.13)), m('fig', 1.4), .6);
+    draw(seg(p, lerp(Dd, Fp, -.13), lerp(Dd, Fp, 1.13), { stroke: VY }), m('fig', 1.8), .6);
+    [[A, 'A', [-34, -22]], [B, 'B', [-34, -22]], [C, 'C', [-34, 24]], [Dd, 'D', [34, -22]], [E, 'E', [34, -22]], [Fp, 'F', [34, 24]]].forEach(([q, s, o], i) => {
+      pin(p, q, m('fig', 2.5 + i * .15)); lab(p, s, q, o, { size: 36, t0: m('fig', 2.5 + i * .15) });
+    });
+    const tf = poly(p, [Dd, H, Fp], { fill: F_T }); put(tf, { o: 0 }); show(tf, m('move', 2), .5);
+    draw(seg(p, Dd, H, { stroke: SG, 'stroke-width': 4, 'stroke-dasharray': '10 8' }, { d: 0 }), m('move', .5), .8);
+    pin(p, Gp, m('move', 1.2), SG); pin(p, H, m('move', 1.2), SG);
+    lab(p, 'G', Gp, [-28, 28], { size: 32, fill: SG, t0: m('move', 1.3) }); lab(p, 'H', H, [-30, 26], { size: 32, fill: SG, t0: m('move', 1.3) });
+    lenAt(p, A, B, '6', [-40, 0], VX, m('ex', .5)); lenAt(p, B, C, '9', [-40, 0], VX, m('ex', 1.5));
+    lenAt(p, Dd, E, '8', [44, 0], VY, m('ex', 2.5));
+    const q = lenAt(p, E, Fp, '?', [44, 0], SG, m('ex', 3)); hide(q, m('solve', 5.2), .3);
+    lenAt(p, E, Fp, '12', [48, 0], OK, m('solve', 5.5));
+    show(word(p, 'DG = AB，GH = BC', 1300, 470, { size: 30, fill: SG, weight: 700 }), m('move', 4), .4);
+    show(mth(p, ['AB : BC = DE : EF'], 1130, 220, { size: 50, fill: VX }), m('rule', .5), .5);
+    show(mth(p, ['6 : 9 = 8 : EF'], 1130, 320, { size: 48 }), m('solve', .3), .5);
+    show(mth(p, ['EF = 12'], 1130, 400, { size: 48, fill: OK }), m('solve', 5.2), .5);
+  }],
+
+  ['q3', '隨堂練習', () => {
+    const p = panel(0), Y = [120, 360, 520];
+    const A = [420, 120], B = [468, 360], C = [500, 520], Dd = [780, 120], E = [912, 360], Fp = [1000, 520];
+    Y.forEach((y, i) => { vis(seg(p, [300, y], [1150, y], { stroke: OK, 'stroke-width': 4 }, { o: 0 }), .2); vis(word(p, 'L' + '₁₂₃'[i], 1180, y + 10, { size: 30, fill: OK, weight: 700, anchor: 'start' }), .2); });
+    vis(seg(p, lerp(A, C, -.1), lerp(A, C, 1.12)), .2); vis(seg(p, lerp(Dd, Fp, -.1), lerp(Dd, Fp, 1.12), { stroke: VY }), .2);
+    [[A, 'A', [-32, -20]], [B, 'B', [-32, -20]], [C, 'C', [-32, 22]], [Dd, 'D', [32, -20]], [E, 'E', [32, -20]], [Fp, 'F', [32, 22]]].forEach(([q, s, o]) => { pin(p, q, .3); lab(p, s, q, o, { size: 34, t0: .3 }); });
+    lenAt(p, A, B, '15', [-42, 0], VX, .4); lenAt(p, B, C, '10', [-42, 0], VX, .4);
+    lenAt(p, Dd, E, 'x + 3', [74, 0], VY, .4); lenAt(p, E, Fp, 'x − 1', [74, 0], VY, .4);
+  }, { ask: done => quiz(BAND, [{
+    id: 'c-lines', prompt: [$m('L₁ // L₂ // L₃'), '，AB = 15、BC = 10、DE = x + 3、EF = x − 1。'],
+    build: blanks([
+      { parts: ['x = ', { box: '9' }], why: '15 : 10 = (x + 3) : (x − 1)，15x − 15 = 10x + 30，x = 9。', hint: 'AB : BC = DE : EF，再用外項乘積 = 內項乘積。',
+        fx: solWork([
+          { note: 'AB : BC = DE : EF', m: ['15 : 10 = (x + 3) : (x − 1)'] },
+          ['15(x − 1) = 10(x + 3)'],
+          ['15x − 15 = 10x + 30'],
+          { m: ['5x = 45,   x = 9'], ok: true },
+        ], { col: 0, of: 2 }) },
+      { parts: ['DE = ', { box: '12' }, '，EF = ', { box: '8' }], why: 'DE = 9 + 3 = 12，EF = 9 − 1 = 8；12 : 8 = 3 : 2 = 15 : 10。', hint: '把 x 代入 x + 3 和 x − 1。',
+        fx: solWork([
+          { note: 'x = 9 代入', m: ['DE = 9 + 3 = 12,   EF = 9 − 1 = 8'] },
+          { m: ['12 : 8 = 15 : 10'], ok: true },
+        ], { col: 1, of: 2 }) },
+    ]),
+  }], done) }],
+
+  ['divide', '尺規分割線段', (m, D) => {
+    const p = panel(0), A = [170, 640], B = [970, 640], u = 175, ang = -33;
+    const Pk = [1, 2, 3].map(k => atD(A, ang, u * k)), Ck = [1, 2].map(k => lerp(A, B, k / 3));
+    show(seg(p, A, B, { stroke: VX }, { o: 0 }), m('given', -1.5), .5);
+    pin(p, A, m('given', -1.3)); pin(p, B, m('given', -1.3));
+    lab(p, 'A', A, [-30, 30], { size: 38, t0: m('given', -1.3) }); lab(p, 'B', B, [30, 30], { size: 38, t0: m('given', -1.3) });
+    ruler(p, A, atD(A, ang, u * 3.6), m('ray', .3), 1, { stroke: COL.chalk, 'stroke-width': 4 });
+    [A, ...Pk.slice(0, 2)].forEach((c, i) => {
+      swingAt(p, c, Pk[i], m('arc', 1 + i * 2.1), 16, .9);
+      pin(p, Pk[i], m('arc', 2.1 + i * 2.1), VY);
+      lab(p, 'P' + '₁₂₃'[i], Pk[i], [-14, -38], { size: 34, fill: VY, t0: m('arc', 2.1 + i * 2.1) });
+    });
+    [[A, Pk[0]], [Pk[0], Pk[1]], [Pk[1], Pk[2]]].forEach(([a, b]) => ticks(p, a, b, 1, m('arc', 7.5), VY));
+    ruler(p, Pk[2], B, m('join', .4), .9, { stroke: SG });
+    [1, 0].forEach((k, i) => {
+      ruler(p, Pk[k], Ck[k], m('par', 1.2 + i * 2.6), .8, { stroke: OK, 'stroke-dasharray': '12 8' });
+      pin(p, Ck[k], m('par', 2.1 + i * 2.6), OK);
+      lab(p, 'C' + '₁₂'[k], Ck[k], [0, 40], { size: 34, fill: OK, t0: m('par', 2.1 + i * 2.6) });
+    });
+    [[A, Ck[0]], [Ck[0], Ck[1]], [Ck[1], B]].forEach(([a, b]) => ticks(p, a, b, 2, m('why', 6), OK));
+    [['1. 過 A 畫一條射線', 'ray'], ['2. 圓規連取三段等長', 'arc'], ['3. 連接 P₃B', 'join'], ['4. 過 P₂、P₁ 作 P₃B 的平行線', 'par']].forEach(([str, k], i) =>
+      show(word(p, str, 1040, 170 + i * 70, { size: 30, weight: 600, anchor: 'start' }), m(k, .2), .4));
+    show(mth(p, ['AP₁ = P₁P₂ = P₂P₃'], 1040, 470, { size: 38, fill: VY }), m('why', .5), .4);
+    show(mth(p, ['AC₁ = C₁C₂ = C₂B'], 1040, 545, { size: 38, fill: OK }), m('why', 5.5), .4);
+    show(pill(p, 'AB 分成三等分', 1170, 640, OK, { size: 30, w: 300 }), m('why', 10), .5);
+  }],
+
+  ['qdiv', '隨堂練習', () => { panel(0); }, { ask: done => quiz(SCREEN, [{
+    id: 'c-divide', prompt: ['過 A 畫射線，用圓規在射線上依序取 P₁、P₂、P₃、P₄、P₅，每一段都一樣長，再連接 P₅B。要在 AB 上找一點 C，使 AC : CB = 2 : 3，應該過哪一點作 P₅B 的平行線？'],
+    build: choice([['P₁'], ['P₂'], ['P₃'], ['P₅']], 1, 'AP₂ : P₂P₅ = 2 : 3；過 P₂ 作 P₅B 的平行線交 AB 於 C，由平行線截比例線段，AC : CB = 2 : 3。', [
+      'AP₁ : P₁P₅ = 1 : 4，得到的是 AC : CB = 1 : 4。',
+      null,
+      'AP₃ : P₃P₅ = 3 : 2，得到的是 AC : CB = 3 : 2，前後顛倒了。',
+      'P₅B 本身就連到 B，沒有分割 AB。',
+    ]),
+  }], done) }],
+
+  ['conv', '判別平行', (m, D) => {
+    const p = panel(0), T = { A: [520, 120], B: [260, 700], C: [700, 700] }, t = .6;
+    const { P, Q } = cutTri(p, T, t, .2);
+    lenAt(p, T.A, P, '9', [-36, 0], VX, m('ex', 1)); lenAt(p, P, T.B, '6', [-36, 0], CT, m('ex', 1.6));
+    lenAt(p, T.A, Q, '12', [46, 60], VX, m('ex', 2.2)); lenAt(p, Q, T.C, '8', [36, 0], CT, m('ex', 2.8));
+    show(mth(p, ['AP : PB = AQ : QC'], 880, 190, { size: 46 }), m('rule', .5), .5);
+    show(word(p, '→  PQ // BC', 1300, 180, { size: 36, fill: OK, weight: 700, anchor: 'start' }), m('rule', 3), .4);
+    const r1 = mth(p, ['9 : 6 = 3 : 2'], 880, 300, { size: 46 }), r2 = mth(p, ['12 : 8 = 3 : 2'], 880, 380, { size: 46 });
+    const r3 = mth(p, ['12 : 10 = 6 : 5 ≠ 3 : 2'], 880, 500, { size: 46, fill: SG }), r4 = word(p, 'QC = 10 時：不平行', 880, 440, { size: 30, fill: SG, weight: 700, anchor: 'start' });
+    show(r1, m('ex', 5), .4); show(r2, m('ex', 8.5), .4); show(r3, m('no', 2), .4); show(r4, m('no', .3), .4);
+    [r1, r2, r3, r4].forEach(e => hide(e, m('warn', -.2), .4));
+    // the arc about P through Q meets AC again at R
+    const [dx, dy] = [T.C[0] - T.A[0], T.C[1] - T.A[1]], [fx0, fy0] = [T.A[0] - P[0], T.A[1] - P[1]];
+    const sf = -(fx0 * dx + fy0 * dy) / (dx * dx + dy * dy), R = lerp(T.A, T.C, 2 * sf - t), rr = Math.hypot(Q[0] - P[0], Q[1] - P[1]);
+    const a0 = Math.atan2(Q[1] - P[1], Q[0] - P[0]) + .12, a1 = Math.atan2(R[1] - P[1], R[0] - P[0]) - .12;
+    const arcD = Array.from({ length: 25 }, (_, i) => { const a = a0 + (a1 - a0) * i / 24; return `${i ? 'L' : 'M'}${P[0] + rr * Math.cos(a)} ${P[1] + rr * Math.sin(a)}`; }).join('');
+    draw(path(p, arcD, { stroke: SG, 'stroke-width': 3, fill: 'none', 'stroke-dasharray': '8 7' }, { d: 0 }), m('warn', 3), 1);
+    pin(p, R, m('warn', 5), SG); lab(p, 'R', R, [30, -30], { size: 36, fill: SG, t0: m('warn', 5) });
+    draw(seg(p, P, R, { stroke: SG, 'stroke-width': 5 }, { d: 0 }), m('warn', 6), .6);
+    show(mth(p, ['PR = PQ'], 880, 300, { size: 46 }), m('warn', 7.5), .4);
+    show(mth(p, ['PR : BC = AP : AB'], 880, 390, { size: 46 }), m('warn', 10), .4);
+    show(pill(p, '但 PR 不平行 BC：這個比不能判斷平行', 1080, 520, SG, { size: 28 }), m('warn', 15), .5);
+  }],
+
+  ['q4', '隨堂練習', () => { panel(0); }, { ask: done => quiz(SCREEN, [{
+    id: 'c-par', prompt: [figSvg({ P: triPts(.42, ['D', 'E']), fill: ['A', 'B', 'C'],
+      segs: [['A', 'B'], ['A', 'C'], ['B', 'C', VY], ['D', 'E', SG, true]],
+      names: [['A', [0, -22]], ['B', [-20, 14]], ['C', [20, 14]], ['D', [-24, 0]], ['E', [24, 0]]] }),
+      'D、E 分別在 △ABC 的 AB、AC 上。哪一組數據可以判斷 DE // BC？'],
+    build: choice([
+      [$m('AD = 4, DB = 6, AE = 6, EC = 8')],
+      [$m('AD = 5, AB = 15, AE = 4, AC = 12')],
+      [$m('AD = 6, DB = 3, AE = 8, EC = 6')],
+      [$m('AD = 4, AB = 10, DE = 6, BC = 15')],
+    ], 1, 'AD : AB = 5 : 15 = 1 : 3，AE : AC = 4 : 12 = 1 : 3，比相等，所以 DE // BC。', [
+      'AD : DB = 2 : 3，AE : EC = 3 : 4，比不相等。',
+      null,
+      'AD : DB = 2 : 1，AE : EC = 4 : 3，比不相等。',
+      'DE : BC = AD : AB 不能判斷平行：以 D 為圓心畫弧，會找到另一個點也符合。',
+    ], solWork([
+      { note: '上段比整段都是 1 : 3', m: ['5 : 15 = 4 : 12'], ok: true },
+      { t: '所以 DE // BC', c: OK },
+    ])),
+  }], done) }],
+
+  ['mid', '兩邊中點連線', (m, D) => {
+    const p = panel(0), { A, B, C } = TRI;
+    const { P: Dm, Q: Em } = cutTri(p, TRI, .5, m('fig', -.3), { nm: ['D', 'E'] });
+    ticks(p, A, Dm, 1, m('fig', 1.2)); ticks(p, Dm, B, 1, m('fig', 1.2));
+    ticks(p, A, Em, 2, m('fig', 2.2)); ticks(p, Em, C, 2, m('fig', 2.2));
+    lenAt(p, B, C, '14', [0, 50], VY, m('ex', .5));
+    lenAt(p, Dm, Em, '7', [-50, -24], OK, m('ex', 3));
+    show(mth(p, ['AD : AB = AE : AC = 1 : 2'], 940, 200, { size: 46 }), m('ratio', .5), .5);
+    show(mth(p, ['DE // BC'], 940, 290, { size: 46, fill: OK }), m('ratio', 5.5), .5);
+    show(mth(p, ['DE : BC = AD : AB = 1 : 2'], 940, 390, { size: 46 }), m('half', .5), .5);
+    show(mth(p, ['DE = ', F(1, 2), 'BC'], 940, 490, { size: 50, fill: VY }), m('half', 4.5), .5);
+    show(pill(p, '兩邊中點連線：平行第三邊，長是一半', 1120, 610, VX, { size: 28 }), m('rule', 1), .5);
+  }],
+
+  ['q5', '隨堂練習', () => {
+    const p = panel(0), A = [800, 70], B = [540, 530], C = [1080, 530];
+    const Dm = midOf(A, B), Em = midOf(B, C), Fm = midOf(A, C);
+    vis(poly(p, [A, B, C]), .2);
+    [[A, B], [B, C], [A, C]].forEach(([a, b]) => vis(seg(p, a, b), .2));
+    [[Dm, Em], [Em, Fm], [Fm, Dm]].forEach(([a, b]) => vis(seg(p, a, b, { stroke: SG }), .3));
+    [[A, 'A', [0, -30]], [B, 'B', [-30, 18]], [C, 'C', [30, 18]], [Dm, 'D', [-34, 0]], [Em, 'E', [0, 38]], [Fm, 'F', [34, 0]]].forEach(([q, s, o]) => lab(p, s, q, o, { size: 36, t0: .3 }));
+    ticks(p, A, Dm, 1, .4); ticks(p, Dm, B, 1, .4); ticks(p, B, Em, 2, .4); ticks(p, Em, C, 2, .4); ticks(p, A, Fm, 3, .4); ticks(p, Fm, C, 3, .4);
+    lab(p, '12', lerp(A, B, .28), [-42, 0], { size: 34, fill: VY, t0: .4 }); lab(p, '16', lerp(B, C, .28), [0, 40], { size: 34, fill: VY, t0: .4 }); lab(p, '10', lerp(A, C, .28), [42, 0], { size: 34, fill: VY, t0: .4 });
+  }, { ask: done => quiz(BAND, [{
+    id: 'c-mid', prompt: ['D、E、F 分別是 AB、BC、AC 的中點，AB = 12、BC = 16、AC = 10。'],
+    build: blanks([
+      { parts: ['△DEF 的周長 = ', { box: '19' }], why: 'DE = AC 的一半 = 5，EF = AB 的一半 = 6，DF = BC 的一半 = 8；5 + 6 + 8 = 19。', hint: '每一條中點連線，都是第三邊的一半。',
+        fx: solWork([
+          { note: '中點連線是第三邊的一半', m: ['DE = 5,   EF = 6,   DF = 8'] },
+          { m: ['5 + 6 + 8 = 19'], ok: true },
+          { t: '剛好是 △ABC 周長 38 的一半', c: COL.dim },
+        ]) },
+    ]),
+  }], done) }],
+
+  ['wrap', '重點整理', (m) => {
+    const p = panel(0);
+    const items = [
+      ['PQ // BC：上段比下段、上段比整段都相等，也等於 PQ : BC', 'w1', ['AP : PB = AQ : QC,    AP : AB = AQ : AC = PQ : BC'], VX],
+      ['AP : PB = AQ : QC 就能判斷 PQ // BC；三平行線截兩直線也成比例，可用來等分線段', 'w2', ['AB : BC = DE : EF'], OK],
+      ['兩邊中點連線平行第三邊，長是第三邊的一半', 'w3', ['DE // BC,    DE = ', F(1, 2), 'BC'], VY],
+    ];
+    items.forEach(([str, mark, ex, color], i) => {
+      const g = G(p, { x: -16, y: 170 + i * 220, o: 0 });
+      mk('circle', { cx: 160, cy: -12, r: 26, fill: color }, g);
+      T(g, String(i + 1), { x: 160, y: -1, size: 30, fill: '#fff', weight: 700, anchor: 'middle' });
+      T(g, str, { x: 210, size: 34, weight: 600 });
+      M(g, ex, { x: 210, y: 92, size: 46, fill: color, anchor: 'start' });
+      tw(g, { o: 1, x: 0 }, m(mark), .6);
+    });
+  }],
+
+  ['final1', '本節練習', () => { panel(0); }, { ask: done => quiz(SCREEN, [{
+    id: 'p-cut', prompt: [figSvg({ P: triPts(.4), fill: ['A', 'B', 'C'],
+      segs: [['A', 'B'], ['A', 'C'], ['B', 'C', VY], ['P', 'Q', VY]],
+      names: [['A', [0, -22]], ['B', [-20, 14]], ['C', [20, 14]], ['P', [-24, 0]], ['Q', [24, 0]]],
+      labs: [['A', 'P', '6', [-26, 0], VX], ['P', 'B', '9', [-26, 0], CT], ['B', 'C', '25', [0, 28]]] }),
+      'PQ // BC，AP = 6、PB = 9、AC = 20、BC = 25。'],
+    build: blanks([
+      { parts: ['AQ = ', { box: '8' }, '，QC = ', { box: '12' }], why: 'AP : AB = 6 : 15 = AQ : 20，AQ = 8，QC = 20 − 8 = 12。', hint: 'AP : AB = AQ : AC，AB = 6 + 9 = 15。',
+        fx: solWork([
+          { note: 'AP : AB = AQ : AC', m: ['6 : 15 = AQ : 20,   AQ = 8'] },
+          { m: ['QC = 20 − 8 = 12'], ok: true },
+        ], { col: 0, of: 2 }) },
+      { parts: ['PQ = ', { box: '10' }], why: 'PQ : BC = AP : AB：PQ : 25 = 6 : 15，PQ = 10。', hint: 'PQ : BC = AP : AB（上段比整段）。',
+        fx: solWork([
+          { note: 'PQ : BC = AP : AB', m: ['PQ : 25 = 6 : 15'] },
+          { m: ['PQ = 10'], ok: true },
+        ], { col: 1, of: 2 }) },
+    ]),
+  }], done, '本節練習 · 第 1 組，共 3 組') }],
+
+  ['final2', '本節練習', () => { panel(0); }, { ask: done => quiz(SCREEN, [{
+    id: 'p-lines', prompt: [figSvg({ P: { A: [40, 0], B: [64, 90], C: [104, 240], D: [200, 0], E: [236, 90], F: [296, 240], l1: [0, 0], r1: [330, 0], l2: [0, 90], r2: [330, 90], l3: [0, 240], r3: [330, 240] },
+      segs: [['l1', 'r1', OK], ['l2', 'r2', OK], ['l3', 'r3', OK], ['A', 'C'], ['D', 'F', VY]],
+      names: [['A', [-20, -14]], ['B', [-20, -14]], ['C', [-20, 18]], ['D', [20, -14]], ['E', [20, -14]], ['F', [20, 18]]],
+      labs: [['A', 'B', '6', [-24, 0], VX], ['B', 'C', '10', [-28, 0], VX]] }),
+      $m('L₁ // L₂ // L₃'), '，AB = 6、BC = 10、DF = 24。'],
+    build: blanks([
+      { parts: ['DE = ', { box: '9' }, '，EF = ', { box: '15' }], why: 'AB : AC = DE : DF：6 : 16 = DE : 24，DE = 9，EF = 24 − 9 = 15。', hint: 'AC = 6 + 10 = 16；AB : AC = DE : DF。',
+        fx: solWork([
+          { note: 'AB : AC = DE : DF，AC = 16', m: ['6 : 16 = DE : 24'] },
+          ['16 × DE = 144,   DE = 9'],
+          { m: ['EF = 24 − 9 = 15'], ok: true },
+        ]) },
+    ]),
+  }], done, '本節練習 · 第 2 組，共 3 組') }],
+
+  ['final3', '本節練習', () => { panel(0); }, { ask: done => quiz(SCREEN, [{
+    id: 'p-mid', prompt: [figSvg({ P: triPts(.5, ['D', 'E']), fill: ['A', 'B', 'C'],
+      segs: [['A', 'B'], ['A', 'C'], ['B', 'C', VY], ['D', 'E', VY]],
+      names: [['A', [0, -22]], ['B', [-20, 14]], ['C', [20, 14]], ['D', [-24, 0]], ['E', [24, 0]]],
+      labs: [['D', 'E', '2x − 1', [0, -16]], ['B', 'C', '3x + 4', [0, 28]]] }),
+      'D、E 分別是 AB、AC 的中點，DE = 2x − 1、BC = 3x + 4。x = ？'],
+    build: choice([['6'], ['−5'], ['4'], ['7']], 0, 'BC = 2DE：3x + 4 = 2(2x − 1) = 4x − 2，x = 6；DE = 11，BC = 22。', [
+      null,
+      '這是把 DE 和 BC 當成一樣長；中點連線是第三邊的一半。',
+      'x = 4 時 DE = 7、BC = 16，BC 不是 DE 的 2 倍。',
+      'x = 7 時 DE = 13、BC = 25，BC 不是 DE 的 2 倍。',
+    ], solWork([
+      { note: '中點連線：BC = 2DE', m: ['3x + 4 = 2(2x − 1)'] },
+      ['3x + 4 = 4x − 2'],
+      { m: ['x = 6'], ok: true },
+      { t: 'DE = 11，BC = 22', c: COL.dim },
+    ])),
+  }], done, '本節練習 · 第 3 組，共 3 組') }],
+
+  ['finish', '完成', () => { panel(0); }, { ask: finishCard }],
+].map(([id, title, run, extra]) => ({ id, title, run, ...extra }));
+
+boot();
+</script>
+</body>
+</html>
